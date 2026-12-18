@@ -134,4 +134,9 @@ impl AppPaths {
     pub fn database_file(&self) -> PathBuf {
         self.data_dir.join("ai-app.db")
     }
+
+    /// Eigenes Chrome-Profil für Browser-Use (getrennt vom normalen Profil).
+    pub fn browser_profile_dir(&self) -> PathBuf {
+        self.data_dir.join("browser-profile")
+    }
 }

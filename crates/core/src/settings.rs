@@ -228,6 +228,31 @@ impl Default for SpeechSettings {
     }
 }
 
+/// Browser-Use (CDP).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BrowserSettings {
+    /// Programm oder Pfad; leer = automatisch suchen (google-chrome, chromium …).
+    pub executable: String,
+    /// Ohne sichtbares Fenster (nur Vorschau in der App).
+    pub headless: bool,
+    /// Browser-Werkzeuge für den Agenten anbieten.
+    pub agent_tools: bool,
+    /// Seiten ohne Rückfrage öffnen (sonst muss jede neue Adresse freigegeben werden).
+    pub auto_navigate: bool,
+}
+
+impl Default for BrowserSettings {
+    fn default() -> Self {
+        Self {
+            executable: String::new(),
+            headless: true,
+            agent_tools: true,
+            auto_navigate: false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
@@ -244,6 +269,7 @@ pub struct AppSettings {
     pub model: Option<ModelRef>,
     pub agent: AgentSettings,
     pub speech: SpeechSettings,
+    pub browser: BrowserSettings,
 }
 
 impl Default for AppSettings {
@@ -259,6 +285,7 @@ impl Default for AppSettings {
             model: None,
             agent: AgentSettings::default(),
             speech: SpeechSettings::default(),
+            browser: BrowserSettings::default(),
         }
     }
 }

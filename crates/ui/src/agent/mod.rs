@@ -56,6 +56,8 @@ pub enum AgentEvent {
     },
     /// Spracheingabe (Transkription, Engine-Prüfung).
     Speech(crate::speech::SpeechEvent),
+    /// Browser-Aktionen (Panel und Agent).
+    Browser(crate::browser_panel::BrowserEvent),
 }
 
 pub enum ModelList {
@@ -130,13 +132,22 @@ impl Agent {
     }
 
     /// Sender + Repaint für Zwischenmeldungen (Streaming).
-    fn notifier(&self) -> impl Fn(AgentEvent) + Send + Sync + 'static {
+    pub(crate) fn notifier(&self) -> impl Fn(AgentEvent) + Send + Sync + 'static {
         let tx = self.tx.clone();
         let ctx = self.ctx.clone();
         move |event| {
             let _ = tx.send(event);
             ctx.request_repaint();
         }
+    }
+
+    pub fn ctx(&self) -> &egui::Context {
+        &self.ctx
+    }
+
+    /// Führt ein Future auf der Runtime aus und wartet darauf (nur beim Beenden).
+    pub fn block_on<F: std::future::Future>(&self, fut: F) -> Option<F::Output> {
+        self.runtime.as_ref().map(|rt| rt.block_on(fut))
     }
 
     pub fn try_recv(&self) -> Option<AgentEvent> {

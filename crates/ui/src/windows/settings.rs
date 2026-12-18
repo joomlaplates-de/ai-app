@@ -17,6 +17,7 @@ pub enum SettingsTab {
     Providers,
     Agent,
     Speech,
+    Browser,
     Storage,
 }
 
@@ -34,6 +35,7 @@ pub fn show(app: &mut AiApp, ctx: &egui::Context) {
                 ui.selectable_value(tab, SettingsTab::Providers, "API-Anbieter");
                 ui.selectable_value(tab, SettingsTab::Agent, "Agent");
                 ui.selectable_value(tab, SettingsTab::Speech, "Sprache");
+                ui.selectable_value(tab, SettingsTab::Browser, "Browser");
                 ui.selectable_value(tab, SettingsTab::Storage, "Speicher");
             });
             ui.separator();
@@ -42,6 +44,7 @@ pub fn show(app: &mut AiApp, ctx: &egui::Context) {
                 SettingsTab::Providers => providers(app, ui),
                 SettingsTab::Agent => agent(app, ui),
                 SettingsTab::Speech => speech(app, ui),
+                SettingsTab::Browser => browser(app, ui),
                 SettingsTab::Storage => storage(app, ui),
             }
         });
@@ -354,6 +357,87 @@ fn run_provider_action(app: &mut AiApp, action: ProviderAction) {
 fn set_key_status(app: &mut AiApp, id: &str, has: bool) {
     if let Some(status) = app.windows.key_status.as_mut() {
         status.insert(id.to_owned(), has);
+    }
+}
+
+fn browser(app: &mut AiApp, ui: &mut egui::Ui) {
+    let pal = app.pal;
+    let profile = app.browser_config().profile_dir;
+    let found = aiapp_browser::find_executable(&app.settings.browser.executable);
+    let b = &mut app.settings.browser;
+    ui.heading("Chrome / Chromium");
+    ui.add_space(4.0);
+    ui.label(
+        RichText::new(
+            "Die App startet einen eigenen Browser mit separatem Profil und steuert ihn über das \
+             DevTools Protocol (CDP). Deine normalen Chrome-Daten (Logins, Verlauf) werden nicht verwendet.",
+        )
+        .small()
+        .color(pal.text_secondary),
+    );
+    ui.add_space(6.0);
+    Grid::new("browser_settings")
+        .num_columns(2)
+        .spacing([16.0, 8.0])
+        .show(ui, |ui| {
+            ui.label("Programm");
+            ui.add(
+                TextEdit::singleline(&mut b.executable)
+                    .hint_text("leer = automatisch (google-chrome, chromium …)")
+                    .desired_width(320.0),
+            );
+            ui.end_row();
+            ui.label("");
+            match &found {
+                Some(path) => ui.label(
+                    RichText::new(format!("✔ {}", path.display()))
+                        .small()
+                        .color(pal.success),
+                ),
+                None => ui.label(
+                    RichText::new(
+                        "✖ Kein Browser gefunden – bitte Chrome oder Chromium installieren",
+                    )
+                    .small()
+                    .color(pal.error),
+                ),
+            };
+            ui.end_row();
+            ui.label("Profilordner");
+            ui.label(
+                RichText::new(profile.display().to_string())
+                    .small()
+                    .monospace(),
+            );
+            ui.end_row();
+        });
+    ui.checkbox(
+        &mut b.headless,
+        "Ohne Fenster (headless) – nur Vorschau in der App",
+    )
+    .on_hover_text(
+        "Ausgeschaltet öffnet sich ein normales Chrome-Fenster. Gilt ab dem nächsten Start.",
+    );
+
+    ui.add_space(10.0);
+    ui.heading("Agent");
+    ui.add_space(4.0);
+    ui.checkbox(
+        &mut b.agent_tools,
+        "Browser-Werkzeuge für den Agenten anbieten",
+    );
+    ui.add_enabled_ui(b.agent_tools, |ui| {
+        ui.checkbox(&mut b.auto_navigate, "Seiten ohne Rückfrage öffnen")
+            .on_hover_text("Lesen und Scrollen laufen immer ohne Rückfrage.");
+    });
+    ui.label(
+        RichText::new("Klicken und Tippen durch den Agenten brauchen immer deine Freigabe.")
+            .small()
+            .color(pal.text_secondary),
+    );
+    ui.add_space(10.0);
+    if ui.button("Browser beenden").clicked() {
+        app.browser_close();
     }
 }
 

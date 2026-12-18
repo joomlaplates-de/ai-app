@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Meilenstein 5 – Browser-Use
+
+- `browser`: Chrome/Chromium-Start mit eigenem Profil (Port über `DevToolsActivePort`), schlanker CDP-Client über WebSocket (tokio-tungstenite) mit Zeitlimit pro Befehl
+- Aktionen: Öffnen (nur http/https), Seite lesen (Text und nummerierte Bedienelemente), Klicken (echte Mausereignisse), Tippen (optional mit Enter), Scrollen, Zurück, Neu laden, PNG-Screenshot
+- `BrowserHandle`: startet Chrome bei Bedarf, führt Aktionen nacheinander aus, Gesamt-Timeout 60 s, Abbruch jederzeit
+- Browser-Panel: Adressleiste, Status, Screenshot-Vorschau (Klick wird an die Seite weitergegeben), Scrollen, Stopp, Beenden, Log mit Unterscheidung Du/Agent
+- Agent-Werkzeuge `browser_open`, `browser_read`, `browser_click`, `browser_type`, `browser_scroll`, `browser_back`; Klicken/Tippen immer mit Freigabe (Karte zeigt das Element), Öffnen standardmäßig mit Freigabe; System-Prompt warnt vor Anweisungen aus Webseiten
+- Einstellungen → Browser: Programm (Erkennung angezeigt), headless, Werkzeuge für den Agenten, Seiten ohne Rückfrage öffnen
+- Chrome wird beim Beenden der App geschlossen
+- 107 Tests, darunter Ende-zu-Ende-Tests mit echtem headless Chrome (werden ohne Chrome übersprungen)
+
 ### Meilenstein 4 – Speech-to-Text
 
 - `stt`: Mikrofon-Aufnahme mit cpal (eigener Thread, Pegel, Obergrenze 10 Minuten), Downmix auf Mono, Resampling auf 16 kHz, WAV-Kodierung

@@ -3,14 +3,14 @@
 Native, schlanke Linux-Desktop-App in Rust – eine lokale Alternative zu Claude Code.
 UI mit [egui/eframe](https://github.com/emilk/egui), kein Node.js.
 
-> **Status: Meilenstein 4 (Speech-to-Text).** Browser-Use (M5) folgt.
+> **Status: Meilenstein 5 (Browser-Use).** Alle fünf geplanten Meilensteine sind umgesetzt.
 
 ## Funktionen
 
 - 3-Spalten-Layout mit verstellbaren Seitenleisten
   - **Links:** Projekte und Sessions
   - **Mitte:** Chat mit Markdown, Syntax-Highlighting und Live-Streaming; Composer mit Modellauswahl, Bild- und Datei-Anhängen und Spracheingabe
-  - **Rechts:** Dateibaum des Projekts (beachtet `.gitignore`) und Platzhalter für Browser-Use
+  - **Rechts:** Dateibaum des Projekts (beachtet `.gitignore`) und Browser mit Adressleiste, Screenshot-Vorschau und Log
 - Theme-System mit JSON-Dateien: Presets *Dark*, *Light*, *Nord*, *Gruvbox*, Farbeditor mit Live-Vorschau, Speichern, Export und Import
 - Getrennte Schriftgrößen: `ui_font_size`, `chat_font_size`, `code_font_size`, `terminal_font_size`
 - Persistenz: Projekte, Sessions und Nachrichten in SQLite; Einstellungen in `settings.json` (automatisch gespeichert)
@@ -22,6 +22,7 @@ UI mit [egui/eframe](https://github.com/emilk/egui), kein Node.js.
 - Chat mit OpenRouter und OpenAI-kompatiblen Endpunkten (OpenAI, Ollama, LM Studio …): Modellliste live, SSE-Streaming, Stopp-Knopf
 - Agent mit Werkzeugen – siehe unten
 - Spracheingabe über das Mikrofon (Cloud oder lokal) – siehe unten
+- Browser-Use: Chrome/Chromium über CDP, für dich und für den Agenten – siehe unten
 
 ## Bauen & Starten
 
@@ -30,6 +31,8 @@ Voraussetzungen (Ubuntu/Debian):
 ```bash
 sudo apt install build-essential pkg-config libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev libasound2-dev
 ```
+
+Für Browser-Use zur Laufzeit: Google Chrome, Chromium, Edge oder Brave.
 
 ```bash
 cargo run            # Debug
@@ -47,7 +50,7 @@ cargo test --workspace
 | `crates/fs_tools` | `aiapp-fs-tools` | Dateibaum, Sandbox, Lesen/Schreiben, Edits, Diff, Suche, Shell-Befehle |
 | `crates/api` | `aiapp-api` | OpenRouter / OpenAI-kompatibel: Modellliste, SSE-Streaming, Tool-Calls |
 | `crates/stt` | `aiapp-stt` | Mikrofon-Aufnahme, `SpeechToTextProvider`: Cloud, whisper.cpp, faster-whisper, eigener Befehl |
-| `crates/browser` | `aiapp-browser` | Browser-Use über CDP (M5) |
+| `crates/browser` | `aiapp-browser` | Chrome starten (eigenes Profil), CDP über WebSocket, Seiten-Aktionen, Screenshots |
 | `crates/ui` | `aiapp-ui` | Desktop-Oberfläche, Binary `ai-app` |
 
 Die Pakete heißen `aiapp-*`, weil ein Crate namens `core` mit Rusts eingebautem `core` kollidieren würde.
@@ -62,6 +65,7 @@ Alle lokalen Daten liegen **außerhalb** des Repositories:
 | Eigene Themes | `~/.config/ai-app/themes/*.json` |
 | API-Keys | System-Keyring (Secret Service); Fallback `~/.config/ai-app/secrets.json` mit Rechten 0600 |
 | Projekte, Sessions, Nachrichten | `~/.local/share/ai-app/ai-app.db` (SQLite) |
+| Browser-Profil (Cookies, Cache der App) | `~/.local/share/ai-app/browser-profile/` (Rechte 0700) |
 
 Die `.gitignore` schließt zusätzlich `.env*`, Schlüssel, Datenbanken und lokale Konfigurationen aus.
 
@@ -103,10 +107,29 @@ Das Modell kann im Projektordner diese Werkzeuge aufrufen:
 | `list_files`, `search`, `read_file` | keine – außer bei sensiblen Dateien (`.env`, Schlüssel …) |
 | `write_file`, `edit_file` | immer – als Diff-Karte im Chat (*Anwenden* / *Verwerfen*) |
 | `run_command` | immer; optional nicht für rein lesende Befehle wie `ls`, `git status` |
+| `browser_read`, `browser_scroll`, `browser_back` | keine |
+| `browser_open` | ja – außer „Seiten ohne Rückfrage öffnen“ ist aktiv |
+| `browser_click`, `browser_type` | immer; die Karte zeigt das Element aus dem letzten Lesen |
 
 Befehle laufen mit `sh -c` im Projektordner, ohne Standardeingabe, mit Zeitlimit und gekürzter Ausgabe.
 Bei Timeout oder *Stopp* wird die ganze Prozessgruppe beendet. Pro Nutzer-Nachricht gibt es ein
 Schrittlimit (Einstellungen → Agent). Abgelehnte Aktionen meldet die App dem Modell zurück.
+
+## Browser-Use
+
+Die App startet bei der ersten Aktion einen **eigenen** Chrome mit separatem Profil
+(`--user-data-dir`, Port frei gewählt über `--remote-debugging-port=0`) und steuert ihn über das
+Chrome DevTools Protocol. Dein normales Chrome-Profil wird nie verwendet. Standard ist *headless*;
+in Einstellungen → Browser lässt sich ein sichtbares Fenster einschalten.
+
+- **Panel (rechts → 🌐 Browser):** Adresse öffnen, Zurück, Neu laden, Scrollen; ein Klick in die
+  Vorschau klickt an dieser Stelle in der Seite. Jede Aktion hat ein Zeitlimit von 60 s und lässt
+  sich mit *Stopp* abbrechen. Das Log zeigt, ob du oder der Agent gehandelt hat.
+- **Agent:** `browser_read` liefert den sichtbaren Text (max. 20 000 Zeichen) und nummerierte
+  Bedienelemente; Klicken und Tippen beziehen sich auf diese Nummern. Seiteninhalt wird dem
+  Modell ausdrücklich als nicht vertrauenswürdig markiert.
+- Erlaubt sind nur `http://` und `https://` (kein `file:`, `chrome:`, `javascript:`).
+- Beim Beenden der App wird Chrome geschlossen.
 
 ## Spracheingabe
 
@@ -149,4 +172,4 @@ und ein Projektordner nur übernommen, wenn er auf diesem Rechner existiert. API
 2. **Persistenz & Dateien** ✅
 3. **API & Agent-Loop** ✅
 4. **Speech-to-Text** ✅
-5. Browser-Use (CDP, Screenshot-Vorschau, Log, Agent-Tools)
+5. **Browser-Use** ✅

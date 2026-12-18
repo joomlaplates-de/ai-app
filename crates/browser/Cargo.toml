@@ -1,6 +1,6 @@
 [package]
 name = "aiapp-browser"
-description = "Browser-Use über CDP (Meilenstein 5)"
+description = "Browser-Use: Chrome/Chromium über das DevTools Protocol (CDP) steuern"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,3 +9,16 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+thiserror.workspace = true
+log.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

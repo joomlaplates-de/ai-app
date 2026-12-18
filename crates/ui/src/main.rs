@@ -1,10 +1,12 @@
 //! ai-app – native Linux-Desktop-App (eframe/egui).
 //!
 //! Chat mit OpenRouter / OpenAI-kompatiblen Modellen, Agent mit Datei- und
-//! Shell-Werkzeugen (jeweils mit Freigabe), Spracheingabe, Projekte, Themes.
+//! Shell-Werkzeugen (jeweils mit Freigabe), Browser-Use (CDP), Spracheingabe,
+//! Projekte, Themes.
 
 mod agent;
 mod app;
+mod browser_panel;
 mod fonts;
 mod highlight;
 mod markdown;

@@ -1,11 +1,8 @@
-//! Rechte Seitenleiste: Dateibaum und Browser-Platzhalter.
+//! Rechte Seitenleiste: Dateibaum und Browser.
 
 use std::path::{Path, PathBuf};
 
-use eframe::egui::{
-    self, Align2, CollapsingHeader, FontId, Frame, Margin, RichText, Sense, Stroke, StrokeKind,
-    TextEdit, Ui,
-};
+use eframe::egui::{self, CollapsingHeader, RichText, Ui};
 
 use crate::app::{AiApp, FileTree, RightTab};
 use crate::windows::FileEditor;
@@ -18,7 +15,7 @@ pub fn show(app: &mut AiApp, ui: &mut Ui) {
     ui.separator();
     match app.right_tab {
         RightTab::Files => files(app, ui),
-        RightTab::Browser => browser_placeholder(app, ui),
+        RightTab::Browser => crate::browser_panel::show(app, ui),
     }
 }
 
@@ -124,55 +121,4 @@ fn dir_children(ui: &mut Ui, tree: &mut FileTree, dir: &Path, action: &mut Optio
             });
         }
     }
-}
-
-fn browser_placeholder(app: &mut AiApp, ui: &mut Ui) {
-    let pal = app.pal;
-
-    ui.add_enabled_ui(false, |ui| {
-        ui.horizontal(|ui| {
-            let _ = ui.button("◀");
-            let _ = ui.button("▶");
-            let _ = ui.button("⟳");
-            ui.add(TextEdit::singleline(&mut app.browser_url).desired_width(f32::INFINITY));
-        });
-    })
-    .response
-    .on_disabled_hover_text("Browser-Use (CDP) folgt in Meilenstein 5");
-
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("●").color(pal.muted));
-        ui.label(RichText::new("Nicht verbunden").small().weak());
-    });
-    ui.add_space(4.0);
-
-    // Platzhalter für die Screenshot-Vorschau.
-    let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, width * 0.62), Sense::hover());
-    let painter = ui.painter();
-    painter.rect_filled(rect, 6.0, pal.code_bg);
-    painter.rect_stroke(rect, 6.0, Stroke::new(1.0, pal.border), StrokeKind::Inside);
-    painter.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        "Screenshot-Vorschau\n(Meilenstein 5)",
-        FontId::proportional(app.settings.fonts.ui_font_size),
-        pal.muted,
-    );
-
-    ui.add_space(8.0);
-    ui.label(RichText::new("Log").small().weak());
-    Frame::new()
-        .fill(pal.code_bg)
-        .stroke(Stroke::new(1.0, pal.border))
-        .corner_radius(6)
-        .inner_margin(Margin::same(8))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(
-                RichText::new("[M5] Browser-Use ist noch nicht aktiv.")
-                    .font(FontId::monospace(app.settings.fonts.terminal_font_size))
-                    .color(pal.text_secondary),
-            );
-        });
 }

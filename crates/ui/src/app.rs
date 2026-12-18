@@ -15,6 +15,7 @@ use aiapp_theme::{Theme, is_builtin_id};
 use eframe::egui;
 
 use crate::agent::Agent;
+use crate::browser_panel::BrowserState;
 use crate::highlight::Highlighter;
 use crate::mock;
 use crate::panels;
@@ -230,7 +231,7 @@ pub struct AiApp {
     pub speech: Speech,
     pub files: FileTree,
     pub right_tab: RightTab,
-    pub browser_url: String,
+    pub browser: BrowserState,
     pub highlighter: Highlighter,
     pub diff_cache: HashMap<MessageId, Rc<String>>,
     pub windows: Windows,
@@ -321,7 +322,13 @@ impl AiApp {
             speech: Speech::default(),
             files: FileTree::default(),
             right_tab: RightTab::Files,
-            browser_url: "https://example.org".into(),
+            browser: BrowserState::new(aiapp_browser::BrowserConfig {
+                executable: String::new(),
+                profile_dir: std::env::temp_dir().join("ai-app-browser-profile"),
+                headless: true,
+                width: 1280,
+                height: 800,
+            }),
             highlighter: Highlighter::new(),
             diff_cache: HashMap::new(),
             windows: Windows::default(),
@@ -1039,6 +1046,11 @@ impl eframe::App for AiApp {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.save_settings_now();
+        // Chrome geordnet beenden (höchstens 3 s), danach alle Hintergrundaufgaben.
+        let handle = self.browser.handle.clone();
+        self.agent.block_on(async move {
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(3), handle.close()).await;
+        });
         self.agent.shutdown();
     }
 }

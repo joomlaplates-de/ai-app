@@ -12,6 +12,6 @@ pub use model::{
     now_ms,
 };
 pub use settings::{
-    AgentSettings, AppSettings, FontSizes, ModelRef, ProviderConfig, ProviderKind, SpeechSettings,
-    SttEngine,
+    AgentSettings, AppSettings, BrowserSettings, FontSizes, ModelRef, ProviderConfig, ProviderKind,
+    SpeechSettings, SttEngine,
 };

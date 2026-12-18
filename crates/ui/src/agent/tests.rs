@@ -279,3 +279,101 @@ fn stop_cancels_open_approvals() {
     assert!(!f.project_dir.path().join("x").exists());
     assert_eq!(requests.lock().unwrap().len(), 1);
 }
+
+/// Liefert eine kleine HTML-Seite (beliebig viele Anfragen).
+fn html_server() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf);
+            let body = "<!doctype html><title>Agentenseite</title><p>Geheimer Text 7</p>\
+                        <button>Absenden</button>";
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(response.as_bytes());
+        }
+    });
+    url
+}
+
+fn last_tool(app: &AiApp) -> Option<(aiapp_core::MessageId, ToolState)> {
+    app.workspace
+        .session()?
+        .messages
+        .iter()
+        .rev()
+        .find_map(|m| m.meta.tool.as_ref().map(|t| (m.id, t.state)))
+}
+
+/// Browser-Werkzeuge mit echtem Chrome (headless, temporäres Profil);
+/// übersprungen, wenn kein Chrome installiert ist.
+#[test]
+fn browser_tools_respect_approvals() {
+    if aiapp_browser::find_executable("").is_none() {
+        eprintln!("kein Chrome gefunden – Test übersprungen");
+        return;
+    }
+    let page = html_server();
+    let (url, requests) = script_server(vec![
+        tool_reply(&[("b1", "browser_open", json!({"url": page}))]),
+        tool_reply(&[("b2", "browser_read", json!({}))]),
+        tool_reply(&[("b3", "browser_click", json!({"element": 1}))]),
+        text_reply("Erledigt."),
+    ]);
+    let mut f = fixture(&url);
+    assert!(f.app.settings.browser.headless && !f.app.settings.browser.auto_navigate);
+
+    f.app.composer.text = "Lies die Seite".into();
+    f.app.send_message();
+
+    // 1. Öffnen braucht eine Freigabe.
+    pump(&mut f.app, "Öffnen wartet", |a| {
+        last_tool(a).is_some_and(|(_, s)| s == ToolState::AwaitingApproval)
+    });
+    let (open_id, _) = last_tool(&f.app).unwrap();
+    f.app.approve_tool(open_id, true);
+
+    // 2. Lesen läuft automatisch, 3. der Klick wartet wieder.
+    pump(&mut f.app, "Klick wartet", |a| {
+        last_tool(a).is_some_and(|(id, s)| id != open_id && s == ToolState::AwaitingApproval)
+    });
+    let (click_id, _) = last_tool(&f.app).unwrap();
+    let card = f
+        .app
+        .workspace
+        .session()
+        .unwrap()
+        .messages
+        .iter()
+        .find(|m| m.id == click_id)
+        .unwrap()
+        .content
+        .clone();
+    assert!(card.contains("button „Absenden“"), "{card}");
+    f.app.approve_tool(click_id, false);
+    pump(&mut f.app, "Agent fertig", |a| a.agent.run.is_none());
+
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 4);
+    let first: Value = serde_json::from_str(&requests[0]).unwrap();
+    let names: Vec<&str> = first["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["function"]["name"].as_str())
+        .collect();
+    assert!(names.contains(&"browser_open") && names.contains(&"read_file"));
+    assert!(requests[1].contains("Agentenseite"), "{}", requests[1]);
+    assert!(requests[2].contains("Geheimer Text 7"), "{}", requests[2]);
+    assert!(requests[3].contains("rejected"), "{}", requests[3]);
+
+    assert_eq!(f.app.browser.info.as_ref().unwrap().title, "Agentenseite");
+    assert!(f.app.browser.log.iter().all(|e| e.ok), "Log mit Fehlern");
+    let handle = f.app.browser.handle.clone();
+    assert_eq!(f.app.agent.block_on(handle.close()), Some(true));
+}

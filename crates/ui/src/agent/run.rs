@@ -4,6 +4,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use aiapp_api::{ApiClient, ChatRequest, ModelInfo, StreamEvent};
+use aiapp_browser::Action;
 use aiapp_core::{
     Attachment, AttachmentKind, ChangeStatus, Message, MessageId, MessageMeta, ModelRef,
     ProviderConfig, ProviderKind, Role, SessionId, ToolCallRecord, ToolRun, ToolState,
@@ -270,21 +271,26 @@ impl AiApp {
         let project = &self.workspace.projects[pi];
         let folder = project.path.as_ref().filter(|p| p.is_dir());
         let tools_enabled = folder.is_some() && supports_tools != Some(false);
+        let browser_tools = self.settings.browser.agent_tools && supports_tools != Some(false);
         let folder_text = folder.map(|p| p.display().to_string());
         let system = history::system_prompt(&PromptContext {
             project_name: &project.name,
             project_path: folder_text.as_deref(),
             tools_enabled,
+            browser_tools,
             extra_instructions: &self.settings.agent.extra_instructions,
         });
+        let mut tool_definitions = Vec::new();
+        if tools_enabled {
+            tool_definitions.extend(tools::definitions());
+        }
+        if browser_tools {
+            tool_definitions.extend(tools::browser_definitions());
+        }
         let request = ChatRequest {
             model: model.model_id.clone(),
             messages: history::build_messages(system, &project.sessions[si].messages),
-            tools: if tools_enabled {
-                tools::definitions()
-            } else {
-                Vec::new()
-            },
+            tools: tool_definitions,
             stream: true,
             temperature: None,
         };
@@ -360,6 +366,7 @@ impl AiApp {
                     self.agent.models.insert(provider_id, list);
                 }
                 AgentEvent::Speech(event) => self.handle_speech_event(event),
+                AgentEvent::Browser(event) => self.handle_browser_event(event),
             }
         }
     }
@@ -494,11 +501,48 @@ impl AiApp {
         let mut run = ToolRun::new(call, ToolState::AwaitingApproval);
         let mut message = Message::new(Role::Tool, String::new());
         let mut execute_now = None;
+        let parsed = ToolCall::parse(&call.name, &call.arguments);
 
-        match (
-            ToolCall::parse(&call.name, &call.arguments),
-            self.sandbox_for_session(sid),
-        ) {
+        if let Ok(ToolCall::Browser(action)) = &parsed {
+            message.content = ToolCall::Browser(action.clone()).summary();
+            if !self.settings.browser.agent_tools {
+                run.finish(
+                    ToolState::Failed,
+                    "Browser tools are disabled in the settings.",
+                );
+            } else {
+                match action {
+                    Action::Read | Action::Scroll { .. } | Action::Back => {
+                        run.state = ToolState::Running;
+                        execute_now = Some(ToolCall::Browser(action.clone()));
+                    }
+                    Action::Open(_) if self.settings.browser.auto_navigate => {
+                        run.state = ToolState::Running;
+                        execute_now = Some(ToolCall::Browser(action.clone()));
+                    }
+                    Action::Click(i) | Action::Type { element: i, .. } => {
+                        match self.browser_element_label(*i) {
+                            Some(label) => {
+                                message.content.push_str(&format!("\n\nElement [{i}]: {label}"))
+                            }
+                            None => message.content.push_str(&format!(
+                                "\n\n⚠ Element [{i}] ist aus dem letzten „Seite lesen“ nicht bekannt."
+                            )),
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            message.meta.tool = Some(run);
+            let mid = message.id;
+            self.append_message(sid, message);
+            if let Some(tool) = execute_now {
+                self.execute_tool(sid, mid, tool);
+            }
+            return;
+        }
+
+        match (parsed, self.sandbox_for_session(sid)) {
             (Err(e), _) => {
                 message.content = e.clone();
                 run.finish(ToolState::Failed, e);
@@ -543,6 +587,7 @@ impl AiApp {
                             execute_now = Some(tool.clone());
                         }
                     }
+                    ToolCall::Browser(_) => {} // oben behandelt
                 }
             }
         }
@@ -557,6 +602,21 @@ impl AiApp {
 
     /// Führt ein Werkzeug im Hintergrund aus; das Ergebnis kommt als [`AgentEvent::ToolDone`].
     fn execute_tool(&mut self, sid: SessionId, mid: MessageId, tool: ToolCall) {
+        if let ToolCall::Browser(action) = tool {
+            self.mark_tool_running(sid, mid);
+            match self.spawn_agent_browser(sid, mid, action) {
+                Some(task) => {
+                    self.agent.tool_tasks.insert(mid, task);
+                }
+                None => self.tool_done(
+                    sid,
+                    mid,
+                    ToolState::Failed,
+                    "Hintergrund-Runtime nicht verfügbar".into(),
+                ),
+            }
+            return;
+        }
         let sb = match self.sandbox_for_session(sid) {
             Ok(sb) => sb,
             Err(e) => {
@@ -564,13 +624,7 @@ impl AiApp {
                 return;
             }
         };
-        self.update_message(sid, mid, |m| match m.meta.tool.as_mut() {
-            Some(run) if run.state == ToolState::AwaitingApproval => {
-                run.state = ToolState::Running;
-                true
-            }
-            _ => false,
-        });
+        self.mark_tool_running(sid, mid);
         let max_secs = self.settings.agent.command_timeout_secs;
         let task = self.agent.spawn(async move {
             let (state, result) = match tool {
@@ -624,7 +678,23 @@ impl AiApp {
         }
     }
 
-    fn tool_done(&mut self, sid: SessionId, mid: MessageId, state: ToolState, result: String) {
+    fn mark_tool_running(&mut self, sid: SessionId, mid: MessageId) {
+        self.update_message(sid, mid, |m| match m.meta.tool.as_mut() {
+            Some(run) if run.state == ToolState::AwaitingApproval => {
+                run.state = ToolState::Running;
+                true
+            }
+            _ => false,
+        });
+    }
+
+    pub(crate) fn tool_done(
+        &mut self,
+        sid: SessionId,
+        mid: MessageId,
+        state: ToolState,
+        result: String,
+    ) {
         self.agent.tool_tasks.remove(&mid);
         let changed = self.update_message(sid, mid, |m| match m.meta.tool.as_mut() {
             Some(run) if !run.state.is_final() => {

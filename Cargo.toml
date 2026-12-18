@@ -18,6 +18,7 @@ aiapp-storage = { path = "crates/storage" }
 aiapp-fs-tools = { path = "crates/fs_tools" }
 aiapp-api = { path = "crates/api" }
 aiapp-stt = { path = "crates/stt" }
+aiapp-browser = { path = "crates/browser" }
 
 # Externe Crates
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "system_fonts", "wayland", "x11"] }
@@ -36,11 +37,13 @@ tempfile = "3"
 rusqlite = { version = "0.44", features = ["bundled"] }
 keyring = "4.2"
 similar = "3"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util", "net"] }
 reqwest = { version = "0.13", features = ["json", "stream", "multipart"] }
-futures-util = { version = "0.3", default-features = false, features = ["std"] }
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 base64 = "0.23"
 cpal = "0.18"
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

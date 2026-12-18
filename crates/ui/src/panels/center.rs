@@ -256,6 +256,7 @@ fn tool_card(
                     "list_files" => "📁",
                     "search" => "🔍",
                     "run_command" => "⌨",
+                    name if name.starts_with("browser_") => "🌐",
                     _ => "🔧",
                 };
                 ui.label(
