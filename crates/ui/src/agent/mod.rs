@@ -54,6 +54,8 @@ pub enum AgentEvent {
         provider_id: String,
         result: Result<Vec<ModelInfo>, String>,
     },
+    /// Spracheingabe (Transkription, Engine-Prüfung).
+    Speech(crate::speech::SpeechEvent),
 }
 
 pub enum ModelList {
@@ -113,7 +115,7 @@ impl Agent {
     }
 
     /// Startet eine Hintergrundaufgabe, die genau ein Ereignis liefert.
-    fn spawn<F>(&self, fut: F) -> Option<JoinHandle<()>>
+    pub(crate) fn spawn<F>(&self, fut: F) -> Option<JoinHandle<()>>
     where
         F: std::future::Future<Output = AgentEvent> + Send + 'static,
     {

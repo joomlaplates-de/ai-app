@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Meilenstein 4 – Speech-to-Text
+
+- `stt`: Mikrofon-Aufnahme mit cpal (eigener Thread, Pegel, Obergrenze 10 Minuten), Downmix auf Mono, Resampling auf 16 kHz, WAV-Kodierung
+- `SpeechToTextProvider`-Trait mit Verfügbarkeitsprüfung und Einrichtungshinweisen
+- Provider: Cloud (OpenAI-kompatibel, Multipart-Upload), whisper.cpp, faster-whisper, eigener Befehl (z. B. Blitztext, ohne Shell)
+- Mikrofon-Knopf im Composer mit Laufzeit, Pegelanzeige und Verwerfen; Text landet im Eingabefeld
+- Einstellungen → Sprache: Engine, Sprache, Cloud-Anbieter und -Modell, lokale Pfade, „Verfügbarkeit prüfen“, optionaler Cloud-Fallback (standardmäßig aus)
+- 101 Tests
+
 ### Meilenstein 3 – API & Agent
 
 - `api`: OpenAI-kompatibler Client (reqwest + rustls) mit Modellliste, SSE-Parser (UTF-8-sicher über Chunk-Grenzen), Tool-Call-Akkumulation und Fehlermeldungen der Anbieter; API-Keys erscheinen nie in Logs oder Debug-Ausgaben

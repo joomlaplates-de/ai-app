@@ -359,6 +359,7 @@ impl AiApp {
                     };
                     self.agent.models.insert(provider_id, list);
                 }
+                AgentEvent::Speech(event) => self.handle_speech_event(event),
             }
         }
     }

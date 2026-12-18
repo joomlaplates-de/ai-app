@@ -20,6 +20,7 @@ aiapp-theme.workspace = true
 aiapp-storage.workspace = true
 aiapp-fs-tools.workspace = true
 aiapp-api.workspace = true
+aiapp-stt.workspace = true
 tokio.workspace = true
 base64.workspace = true
 serde.workspace = true

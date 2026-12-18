@@ -17,6 +17,7 @@ aiapp-theme = { path = "crates/theme" }
 aiapp-storage = { path = "crates/storage" }
 aiapp-fs-tools = { path = "crates/fs_tools" }
 aiapp-api = { path = "crates/api" }
+aiapp-stt = { path = "crates/stt" }
 
 # Externe Crates
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "system_fonts", "wayland", "x11"] }
@@ -36,9 +37,10 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 keyring = "4.2"
 similar = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util"] }
-reqwest = { version = "0.13", features = ["json", "stream"] }
+reqwest = { version = "0.13", features = ["json", "stream", "multipart"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 base64 = "0.23"
+cpal = "0.18"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

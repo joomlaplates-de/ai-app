@@ -11,4 +11,7 @@ pub use model::{
     MessageMeta, Project, ProjectId, Role, Session, SessionId, ToolCallRecord, ToolRun, ToolState,
     now_ms,
 };
-pub use settings::{AgentSettings, AppSettings, FontSizes, ModelRef, ProviderConfig, ProviderKind};
+pub use settings::{
+    AgentSettings, AppSettings, FontSizes, ModelRef, ProviderConfig, ProviderKind, SpeechSettings,
+    SttEngine,
+};

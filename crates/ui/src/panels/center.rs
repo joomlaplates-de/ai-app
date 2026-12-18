@@ -420,7 +420,14 @@ pub fn composer(app: &mut AiApp, ui: &mut Ui) {
     let mut stop = false;
     let mut pick: Option<bool> = None;
     let mut remove: Option<usize> = None;
+    let mut mic = false;
+    let mut mic_cancel = false;
     let running = app.agent.run.is_some();
+    let recording = app.speech.recording_state();
+    if recording.is_some() {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(60));
+    }
 
     Frame::new()
         .fill(pal.input)
@@ -485,8 +492,44 @@ pub fn composer(app: &mut AiApp, ui: &mut Ui) {
                 {
                     pick = Some(false);
                 }
-                ui.add_enabled(false, Button::new("🎤"))
-                    .on_disabled_hover_text("Speech-to-Text folgt in Meilenstein 4");
+                if let Some((level, elapsed, full)) = recording {
+                    let secs = elapsed.as_secs();
+                    let button = Button::new(
+                        RichText::new(format!("⏺ {}:{:02}", secs / 60, secs % 60))
+                            .color(pal.on_accent),
+                    )
+                    .fill(pal.error);
+                    if ui
+                        .add(button)
+                        .on_hover_text("Aufnahme beenden und transkribieren")
+                        .clicked()
+                        || full
+                    {
+                        mic = true;
+                    }
+                    ui.add(
+                        egui::ProgressBar::new((level * 4.0).clamp(0.0, 1.0))
+                            .desired_width(60.0)
+                            .desired_height(6.0),
+                    );
+                    if ui.small_button("✖").on_hover_text("Aufnahme verwerfen").clicked() {
+                        mic_cancel = true;
+                    }
+                } else if app.speech.transcribing {
+                    ui.add(Spinner::new().size(14.0));
+                    ui.label(RichText::new("transkribiere …").small().weak());
+                } else {
+                    let engine = app.settings.speech.engine.label();
+                    if ui
+                        .button("🎤")
+                        .on_hover_text(format!(
+                            "Spracheingabe – {engine}\nDer Text landet im Eingabefeld und wird nicht automatisch gesendet."
+                        ))
+                        .clicked()
+                    {
+                        mic = true;
+                    }
+                }
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if running {
@@ -521,6 +564,11 @@ pub fn composer(app: &mut AiApp, ui: &mut Ui) {
     }
     if let Some(images) = pick {
         app.pick_attachments(images);
+    }
+    if mic_cancel {
+        app.cancel_recording();
+    } else if mic {
+        app.toggle_recording();
     }
     if stop {
         app.cancel_run();

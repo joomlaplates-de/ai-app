@@ -1,6 +1,6 @@
 [package]
 name = "aiapp-stt"
-description = "Speech-to-Text-Provider (Meilenstein 4)"
+description = "Speech-to-Text: Aufnahme und austauschbare Provider (Cloud, whisper.cpp, faster-whisper, eigener Befehl)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,3 +9,16 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+cpal.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+log.workspace = true
+tempfile.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true

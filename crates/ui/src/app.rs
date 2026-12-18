@@ -18,6 +18,7 @@ use crate::agent::Agent;
 use crate::highlight::Highlighter;
 use crate::mock;
 use crate::panels;
+use crate::speech::Speech;
 use crate::style::{self, Palette};
 use crate::windows::{self, Windows};
 
@@ -226,6 +227,7 @@ pub struct AiApp {
     loaded_sessions: HashSet<SessionId>,
     pub composer: Composer,
     pub agent: Agent,
+    pub speech: Speech,
     pub files: FileTree,
     pub right_tab: RightTab,
     pub browser_url: String,
@@ -316,6 +318,7 @@ impl AiApp {
             loaded_sessions: HashSet::new(),
             composer: Composer::default(),
             agent: Agent::new(ctx),
+            speech: Speech::default(),
             files: FileTree::default(),
             right_tab: RightTab::Files,
             browser_url: "https://example.org".into(),

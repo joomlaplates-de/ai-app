@@ -2,11 +2,13 @@
 
 use std::collections::HashMap;
 
-use aiapp_core::{AgentSettings, FontSizes, ProviderConfig, ProviderKind};
+use aiapp_core::{AgentSettings, FontSizes, ProviderConfig, ProviderKind, SttEngine};
 use aiapp_storage::SecretBackend;
+use aiapp_stt::Availability;
 use eframe::egui::{self, Button, FontId, Frame, Grid, Margin, RichText, Slider, Stroke, TextEdit};
 
 use crate::app::{AiApp, StatusKind};
+use crate::speech::CheckState;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SettingsTab {
@@ -14,6 +16,7 @@ pub enum SettingsTab {
     Appearance,
     Providers,
     Agent,
+    Speech,
     Storage,
 }
 
@@ -30,6 +33,7 @@ pub fn show(app: &mut AiApp, ctx: &egui::Context) {
                 ui.selectable_value(tab, SettingsTab::Appearance, "Darstellung");
                 ui.selectable_value(tab, SettingsTab::Providers, "API-Anbieter");
                 ui.selectable_value(tab, SettingsTab::Agent, "Agent");
+                ui.selectable_value(tab, SettingsTab::Speech, "Sprache");
                 ui.selectable_value(tab, SettingsTab::Storage, "Speicher");
             });
             ui.separator();
@@ -37,6 +41,7 @@ pub fn show(app: &mut AiApp, ctx: &egui::Context) {
                 SettingsTab::Appearance => appearance(app, ui),
                 SettingsTab::Providers => providers(app, ui),
                 SettingsTab::Agent => agent(app, ui),
+                SettingsTab::Speech => speech(app, ui),
                 SettingsTab::Storage => storage(app, ui),
             }
         });
@@ -414,6 +419,174 @@ fn agent(app: &mut AiApp, ui: &mut egui::Ui) {
             .desired_width(f32::INFINITY)
             .hint_text("z. B. „Halte dich an die Joomla Coding Standards. Antworte auf Deutsch.“"),
     );
+}
+
+fn speech(app: &mut AiApp, ui: &mut egui::Ui) {
+    let pal = app.pal;
+    let mut check = false;
+    let mut pick_model = false;
+    let providers: Vec<(String, String)> = app
+        .settings
+        .providers
+        .iter()
+        .filter(|p| p.kind != ProviderKind::OpenRouter)
+        .map(|p| (p.id.clone(), p.name.clone()))
+        .collect();
+
+    ui.heading("Engine");
+    ui.add_space(4.0);
+    let speech = &mut app.settings.speech;
+    for engine in SttEngine::ALL {
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut speech.engine, engine, engine.label());
+            match app.speech.checks.get(&engine) {
+                Some(CheckState::Running) => {
+                    ui.add(egui::Spinner::new().size(12.0));
+                }
+                Some(CheckState::Done(Availability::Ready)) => {
+                    ui.label(RichText::new("✔ bereit").small().color(pal.success));
+                }
+                Some(CheckState::Done(Availability::Missing(hint))) => {
+                    ui.label(
+                        RichText::new("✖ nicht eingerichtet")
+                            .small()
+                            .color(pal.error),
+                    )
+                    .on_hover_text(hint);
+                }
+                None => {}
+            }
+        });
+    }
+    if let Some(CheckState::Done(Availability::Missing(hint))) =
+        app.speech.checks.get(&speech.engine)
+    {
+        ui.label(RichText::new(hint).small().color(pal.warning));
+    }
+    ui.horizontal(|ui| {
+        if ui.button("Verfügbarkeit prüfen").clicked() {
+            check = true;
+        }
+        ui.label(
+            RichText::new("startet lokale Programme kurz, sendet kein Audio")
+                .small()
+                .weak(),
+        );
+    });
+
+    ui.add_space(8.0);
+    Grid::new("speech_common")
+        .num_columns(2)
+        .spacing([16.0, 8.0])
+        .show(ui, |ui| {
+            ui.label("Sprache");
+            ui.add(
+                TextEdit::singleline(&mut speech.language)
+                    .desired_width(80.0)
+                    .hint_text("de"),
+            )
+            .on_hover_text("ISO-Code wie de oder en; „auto“ erkennt die Sprache selbst");
+            ui.end_row();
+        });
+    ui.checkbox(
+        &mut speech.fallback_to_cloud,
+        "Bei nicht eingerichteter lokaler Engine auf die Cloud ausweichen",
+    )
+    .on_hover_text("Aus: Audio verlässt den Rechner nur, wenn „Cloud“ gewählt ist.");
+
+    ui.add_space(10.0);
+    ui.heading("Cloud");
+    ui.label(
+        RichText::new(
+            "Nutzt Basis-URL und Key eines API-Anbieters (Endpunkt /audio/transcriptions). \
+             Die Aufnahme wird dorthin hochgeladen.",
+        )
+        .small()
+        .color(pal.text_secondary),
+    );
+    Grid::new("speech_cloud")
+        .num_columns(2)
+        .spacing([16.0, 8.0])
+        .show(ui, |ui| {
+            ui.label("Anbieter");
+            let selected = providers
+                .iter()
+                .find(|(id, _)| *id == speech.cloud_provider_id)
+                .map(|(_, name)| name.clone())
+                .unwrap_or_else(|| "– wählen –".into());
+            egui::ComboBox::from_id_salt("stt_provider")
+                .selected_text(selected)
+                .show_ui(ui, |ui| {
+                    for (id, name) in &providers {
+                        ui.selectable_value(&mut speech.cloud_provider_id, id.clone(), name);
+                    }
+                });
+            ui.end_row();
+            ui.label("Modell");
+            ui.add(
+                TextEdit::singleline(&mut speech.cloud_model)
+                    .hint_text("whisper-1, gpt-4o-mini-transcribe, whisper-large-v3 …"),
+            );
+            ui.end_row();
+        });
+
+    ui.add_space(10.0);
+    ui.heading("Lokal");
+    Grid::new("speech_local")
+        .num_columns(2)
+        .spacing([16.0, 8.0])
+        .show(ui, |ui| {
+            ui.label("whisper.cpp Programm");
+            ui.add(TextEdit::singleline(&mut speech.whisper_cpp_binary).hint_text("whisper-cli"));
+            ui.end_row();
+            ui.label("whisper.cpp Modell");
+            ui.horizontal(|ui| {
+                ui.add(
+                    TextEdit::singleline(&mut speech.whisper_cpp_model)
+                        .hint_text("~/models/ggml-base.bin")
+                        .desired_width(240.0),
+                );
+                if ui.small_button("…").on_hover_text("Datei wählen").clicked() {
+                    pick_model = true;
+                }
+            });
+            ui.end_row();
+            ui.label("faster-whisper Python");
+            ui.add(
+                TextEdit::singleline(&mut speech.faster_whisper_python)
+                    .hint_text("python3 oder ~/venv/bin/python"),
+            );
+            ui.end_row();
+            ui.label("faster-whisper Modell");
+            ui.add(
+                TextEdit::singleline(&mut speech.faster_whisper_model)
+                    .hint_text("small, medium, large-v3 …"),
+            )
+            .on_hover_text("Wird beim ersten Einsatz von faster-whisper heruntergeladen");
+            ui.end_row();
+            ui.label("Eigener Befehl");
+            ui.add(
+                TextEdit::singleline(&mut speech.command_template)
+                    .hint_text("programm --datei {file} --sprache {lang}"),
+            )
+            .on_hover_text(
+                "Für Blitztext oder andere Tools: bekommt eine 16-kHz-WAV-Datei, \
+                 gibt den Text auf stdout aus. Ohne Shell; ohne {file} wird der Pfad angehängt.",
+            );
+            ui.end_row();
+        });
+
+    if pick_model
+        && let Some(path) = rfd::FileDialog::new()
+            .set_title("whisper.cpp-Modell wählen")
+            .add_filter("ggml-Modell", &["bin"])
+            .pick_file()
+    {
+        app.settings.speech.whisper_cpp_model = path.display().to_string();
+    }
+    if check {
+        app.check_stt_engines();
+    }
 }
 
 fn storage(app: &mut AiApp, ui: &mut egui::Ui) {

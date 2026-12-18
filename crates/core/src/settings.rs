@@ -155,6 +155,79 @@ impl Default for AgentSettings {
     }
 }
 
+/// Speech-to-Text-Engine.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SttEngine {
+    /// OpenAI-kompatibler Endpunkt eines eingetragenen API-Anbieters.
+    #[default]
+    Cloud,
+    WhisperCpp,
+    FasterWhisper,
+    /// Eigener Befehl, z. B. Blitztext.
+    Command,
+}
+
+impl SttEngine {
+    pub const ALL: [SttEngine; 4] = [
+        SttEngine::Cloud,
+        SttEngine::WhisperCpp,
+        SttEngine::FasterWhisper,
+        SttEngine::Command,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SttEngine::Cloud => "Cloud (OpenAI-kompatibel)",
+            SttEngine::WhisperCpp => "whisper.cpp (lokal)",
+            SttEngine::FasterWhisper => "faster-whisper (lokal)",
+            SttEngine::Command => "Eigener Befehl, z. B. Blitztext (lokal)",
+        }
+    }
+
+    pub fn is_local(self) -> bool {
+        self != SttEngine::Cloud
+    }
+}
+
+/// Einstellungen für Speech-to-Text.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SpeechSettings {
+    pub engine: SttEngine,
+    /// ISO-Sprachcode (`de`, `en` …) oder `auto`.
+    pub language: String,
+    /// API-Anbieter (ID), dessen Basis-URL und Key für die Cloud genutzt werden.
+    pub cloud_provider_id: String,
+    pub cloud_model: String,
+    pub whisper_cpp_binary: String,
+    pub whisper_cpp_model: String,
+    pub faster_whisper_python: String,
+    pub faster_whisper_model: String,
+    /// Befehl mit Platzhaltern `{file}` und `{lang}`.
+    pub command_template: String,
+    /// Ist die lokale Engine nicht nutzbar, auf die Cloud ausweichen
+    /// (aus: Audio verlässt den Rechner nie ungefragt).
+    pub fallback_to_cloud: bool,
+}
+
+impl Default for SpeechSettings {
+    fn default() -> Self {
+        Self {
+            engine: SttEngine::Cloud,
+            language: "de".into(),
+            cloud_provider_id: "openai".into(),
+            cloud_model: "whisper-1".into(),
+            whisper_cpp_binary: "whisper-cli".into(),
+            whisper_cpp_model: String::new(),
+            faster_whisper_python: "python3".into(),
+            faster_whisper_model: "small".into(),
+            command_template: String::new(),
+            fallback_to_cloud: false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
@@ -170,6 +243,7 @@ pub struct AppSettings {
     /// Im Composer gewähltes Modell.
     pub model: Option<ModelRef>,
     pub agent: AgentSettings,
+    pub speech: SpeechSettings,
 }
 
 impl Default for AppSettings {
@@ -184,6 +258,7 @@ impl Default for AppSettings {
             sample_data_created: false,
             model: None,
             agent: AgentSettings::default(),
+            speech: SpeechSettings::default(),
         }
     }
 }
@@ -194,6 +269,9 @@ impl AppSettings {
         self.schema_version = SETTINGS_SCHEMA_VERSION;
         self.fonts = self.fonts.clamped();
         self.agent = self.agent.sanitized();
+        if self.speech.language.trim().is_empty() {
+            self.speech.language = "auto".into();
+        }
         if self.theme_id.trim().is_empty() {
             self.theme_id = "dark".into();
         }

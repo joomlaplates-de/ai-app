@@ -3,13 +3,13 @@
 Native, schlanke Linux-Desktop-App in Rust – eine lokale Alternative zu Claude Code.
 UI mit [egui/eframe](https://github.com/emilk/egui), kein Node.js.
 
-> **Status: Meilenstein 3 (API & Agent).** Speech-to-Text (M4) und Browser-Use (M5) folgen.
+> **Status: Meilenstein 4 (Speech-to-Text).** Browser-Use (M5) folgt.
 
 ## Funktionen
 
 - 3-Spalten-Layout mit verstellbaren Seitenleisten
   - **Links:** Projekte und Sessions
-  - **Mitte:** Chat mit Markdown, Syntax-Highlighting und Live-Streaming; Composer mit Modellauswahl, Bild- und Datei-Anhängen (Mikrofon folgt in M4)
+  - **Mitte:** Chat mit Markdown, Syntax-Highlighting und Live-Streaming; Composer mit Modellauswahl, Bild- und Datei-Anhängen und Spracheingabe
   - **Rechts:** Dateibaum des Projekts (beachtet `.gitignore`) und Platzhalter für Browser-Use
 - Theme-System mit JSON-Dateien: Presets *Dark*, *Light*, *Nord*, *Gruvbox*, Farbeditor mit Live-Vorschau, Speichern, Export und Import
 - Getrennte Schriftgrößen: `ui_font_size`, `chat_font_size`, `code_font_size`, `terminal_font_size`
@@ -21,13 +21,14 @@ UI mit [egui/eframe](https://github.com/emilk/egui), kein Node.js.
 - Pfad-Sandbox: kein Zugriff außerhalb des Projektordners (auch nicht über `..` oder Symlinks), `.git/` ist schreibgeschützt
 - Chat mit OpenRouter und OpenAI-kompatiblen Endpunkten (OpenAI, Ollama, LM Studio …): Modellliste live, SSE-Streaming, Stopp-Knopf
 - Agent mit Werkzeugen – siehe unten
+- Spracheingabe über das Mikrofon (Cloud oder lokal) – siehe unten
 
 ## Bauen & Starten
 
 Voraussetzungen (Ubuntu/Debian):
 
 ```bash
-sudo apt install build-essential pkg-config libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev
+sudo apt install build-essential pkg-config libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev libasound2-dev
 ```
 
 ```bash
@@ -45,7 +46,7 @@ cargo test --workspace
 | `crates/storage` | `aiapp-storage` | XDG-Pfade, settings.json, SQLite, Secret-Store, Export/Import |
 | `crates/fs_tools` | `aiapp-fs-tools` | Dateibaum, Sandbox, Lesen/Schreiben, Edits, Diff, Suche, Shell-Befehle |
 | `crates/api` | `aiapp-api` | OpenRouter / OpenAI-kompatibel: Modellliste, SSE-Streaming, Tool-Calls |
-| `crates/stt` | `aiapp-stt` | `SpeechToTextProvider`, Cloud + lokal (M4) |
+| `crates/stt` | `aiapp-stt` | Mikrofon-Aufnahme, `SpeechToTextProvider`: Cloud, whisper.cpp, faster-whisper, eigener Befehl |
 | `crates/browser` | `aiapp-browser` | Browser-Use über CDP (M5) |
 | `crates/ui` | `aiapp-ui` | Desktop-Oberfläche, Binary `ai-app` |
 
@@ -107,6 +108,23 @@ Befehle laufen mit `sh -c` im Projektordner, ohne Standardeingabe, mit Zeitlimit
 Bei Timeout oder *Stopp* wird die ganze Prozessgruppe beendet. Pro Nutzer-Nachricht gibt es ein
 Schrittlimit (Einstellungen → Agent). Abgelehnte Aktionen meldet die App dem Modell zurück.
 
+## Spracheingabe
+
+🎤 im Composer startet die Aufnahme (Standard-Mikrofon, auch über PipeWire), ein zweiter Klick beendet sie.
+Der erkannte Text wird ins Eingabefeld eingefügt und **nicht** automatisch gesendet. Engines
+(Einstellungen → Sprache):
+
+| Engine | Voraussetzung |
+|---|---|
+| Cloud | OpenAI-kompatibler Anbieter mit `/audio/transcriptions` (z. B. OpenAI `whisper-1`, Groq, lokale Server). OpenRouter bietet das nicht. |
+| whisper.cpp | `whisper-cli` und ein ggml-Modell (z. B. `ggml-base.bin`) |
+| faster-whisper | Python mit `pip install faster-whisper` (Modell wird beim ersten Mal geladen) |
+| Eigener Befehl | beliebiges Programm, z. B. Blitztext: bekommt `{file}` (16-kHz-WAV) und `{lang}`, gibt Text auf stdout aus |
+
+Ist eine lokale Engine nicht eingerichtet, zeigt die App einen Hinweis. Ein Ausweichen auf die Cloud
+passiert nur, wenn es ausdrücklich aktiviert ist. Aufnahmen werden nicht gespeichert; für lokale
+Engines entsteht kurzzeitig eine temporäre WAV-Datei.
+
 ## Export-Format
 
 ```json
@@ -130,5 +148,5 @@ und ein Projektordner nur übernommen, wenn er auf diesem Rechner existiert. API
 1. **MVP-UI** ✅
 2. **Persistenz & Dateien** ✅
 3. **API & Agent-Loop** ✅
-4. Speech-to-Text (Cloud + lokal: Blitztext / faster-whisper / whisper.cpp)
+4. **Speech-to-Text** ✅
 5. Browser-Use (CDP, Screenshot-Vorschau, Log, Agent-Tools)
