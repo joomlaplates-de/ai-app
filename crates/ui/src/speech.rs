@@ -22,7 +22,8 @@ pub enum SpeechEvent {
         result: Result<String, String>,
         /// Name der Engine, die tatsächlich transkribiert hat.
         engine: String,
-        fallback_note: Option<String>,
+        /// Gewählte lokale Engine war nicht eingerichtet → Cloud wurde benutzt.
+        fallback: Option<Fallback>,
     },
     Checked {
         engine: SttEngine,
@@ -174,7 +175,7 @@ impl AiApp {
                         .await
                         .map_err(|e| e.to_string()),
                     engine: primary.name().to_owned(),
-                    fallback_note: None,
+                    fallback: None,
                 },
                 Availability::Missing(hint) => match fallback {
                     Some(cloud) => SpeechEvent::Transcribed {
@@ -183,7 +184,10 @@ impl AiApp {
                             .await
                             .map_err(|e| e.to_string()),
                         engine: cloud.name().to_owned(),
-                        fallback_note: Some(format!("{} nicht verfügbar: {hint}", primary.name())),
+                        fallback: Some(Fallback {
+                            from: primary.name().to_owned(),
+                            hint,
+                        }),
                     },
                     None => SpeechEvent::Transcribed {
                         result: Err(format!(
@@ -191,7 +195,7 @@ impl AiApp {
                             primary.name()
                         )),
                         engine: primary.name().to_owned(),
-                        fallback_note: None,
+                        fallback: None,
                     },
                 },
             };
@@ -238,7 +242,7 @@ impl AiApp {
             SpeechEvent::Transcribed {
                 result,
                 engine,
-                fallback_note,
+                fallback,
             } => {
                 self.speech.transcribing = false;
                 match result {
@@ -252,15 +256,55 @@ impl AiApp {
                         }
                         composer.push_str(text.trim());
                         let mut status = format!("Transkribiert mit {engine}");
-                        if let Some(note) = fallback_note {
-                            status.push_str(&format!(" · {note}"));
+                        if let Some(fb) = fallback {
+                            status.push_str(&format!(
+                                " (Ausweichen – {} nicht verfügbar: {})",
+                                fb.from, fb.hint
+                            ));
                         }
                         self.set_status(StatusKind::Success, status);
                     }
-                    Err(e) => self.set_status(StatusKind::Error, format!("Speech-to-Text: {e}")),
+                    Err(e) => self.set_status(
+                        StatusKind::Error,
+                        error_message(&engine, &e, fallback.as_ref()),
+                    ),
                 }
             }
         }
+    }
+}
+
+/// Die gewählte lokale Engine fehlte, deshalb wurde die Cloud benutzt.
+pub struct Fallback {
+    pub from: String,
+    pub hint: String,
+}
+
+/// Fehlermeldung für die Statusleiste: nennt die Engine, ein Ausweichen auf
+/// die Cloud und typische Ursachen von HTTP-Fehlern.
+fn error_message(engine: &str, error: &str, fallback: Option<&Fallback>) -> String {
+    let cause = if error.starts_with("HTTP 401") || error.starts_with("HTTP 403") {
+        " → API-Key prüfen (Einstellungen → API-Anbieter)"
+    } else if error.starts_with("HTTP 429") {
+        let lower = error.to_lowercase();
+        if ["billing", "quota", "credit", "not active"]
+            .iter()
+            .any(|w| lower.contains(w))
+        {
+            " → Guthaben/Abrechnung beim Anbieter prüfen"
+        } else {
+            " → zu viele Anfragen, kurz warten"
+        }
+    } else {
+        ""
+    };
+    match fallback {
+        Some(fb) => format!(
+            "Speech-to-Text: {} ist nicht eingerichtet, Ausweichen auf {engine} fehlgeschlagen – \
+             {error}{cause}. Lokale Engine einrichten oder Ausweichen abschalten (Einstellungen → Sprache).",
+            fb.from
+        ),
+        None => format!("Speech-to-Text ({engine}): {error}{cause}"),
     }
 }
 
@@ -337,8 +381,11 @@ mod tests {
         );
     }
 
-    #[test]
-    fn falls_back_to_cloud_when_enabled() {
+    /// Einmaliger Transkriptions-Server mit fester Antwort.
+    fn cloud_server(
+        status: &'static str,
+        body: &'static str,
+    ) -> (String, std::thread::JoinHandle<()>) {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/v1", listener.local_addr().unwrap());
@@ -368,15 +415,18 @@ mod tests {
                     break;
                 }
             }
-            let body = r#"{"text":"aus der Cloud"}"#;
             let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{body}"
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
             );
             stream.write_all(response.as_bytes()).unwrap();
         });
+        (url, server)
+    }
 
-        let dir = tempfile::tempdir().unwrap();
-        let mut app = app(dir.path());
+    /// App mit fehlender lokaler Engine und Ausweichen auf einen lokalen „Cloud“-Server.
+    fn app_with_fallback(dir: &std::path::Path, url: String) -> AiApp {
+        let mut app = app(dir);
         app.settings.providers.push(ProviderConfig {
             id: "lokal".into(),
             name: "Lokaler Server".into(),
@@ -388,16 +438,75 @@ mod tests {
         app.settings.speech.engine = SttEngine::FasterWhisper;
         app.settings.speech.faster_whisper_python = "gibt-es-nicht-python".into();
         app.settings.speech.fallback_to_cloud = true;
+        app
+    }
+
+    #[test]
+    fn falls_back_to_cloud_when_enabled() {
+        let (url, server) = cloud_server("200 OK", r#"{"text":"aus der Cloud"}"#);
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app_with_fallback(dir.path(), url);
         app.transcribe(clip());
         wait(&mut app);
         server.join().unwrap();
         assert_eq!(app.composer.text, "aus der Cloud");
+        let status = &app.status.as_ref().unwrap().text;
         assert!(
-            app.status
-                .as_ref()
-                .unwrap()
+            status.contains("faster-whisper nicht verfügbar"),
+            "{status}"
+        );
+    }
+
+    #[test]
+    fn failed_fallback_names_local_engine_and_cause() {
+        let (url, server) = cloud_server(
+            "429 Too Many Requests",
+            r#"{"error":{"message":"Your account is not active, please check your billing details on our website."}}"#,
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app_with_fallback(dir.path(), url);
+        app.transcribe(clip());
+        wait(&mut app);
+        server.join().unwrap();
+        assert!(app.composer.text.is_empty());
+        let status = app.status.as_ref().unwrap();
+        assert!(status.kind == StatusKind::Error);
+        assert!(
+            status
                 .text
-                .contains("nicht verfügbar")
+                .contains("faster-whisper ist nicht eingerichtet")
+                && status.text.contains("HTTP 429")
+                && status.text.contains("Guthaben"),
+            "{}",
+            status.text
+        );
+    }
+
+    #[test]
+    fn error_message_names_engine_fallback_and_cause() {
+        let fb = Fallback {
+            from: "whisper.cpp".into(),
+            hint: "„whisper-cli“ nicht gefunden".into(),
+        };
+        let msg = error_message(
+            "Cloud (OpenAI-kompatibel)",
+            "HTTP 429: Your account is not active, please check your billing details on our website.",
+            Some(&fb),
+        );
+        assert!(msg.contains("whisper.cpp ist nicht eingerichtet"), "{msg}");
+        assert!(msg.contains("Ausweichen auf Cloud (OpenAI-kompatibel) fehlgeschlagen"));
+        assert!(msg.contains("Guthaben/Abrechnung"));
+        assert!(msg.contains("Ausweichen abschalten"));
+
+        let msg = error_message("Cloud (OpenAI-kompatibel)", "HTTP 401: invalid key", None);
+        assert_eq!(
+            msg,
+            "Speech-to-Text (Cloud (OpenAI-kompatibel)): HTTP 401: invalid key → API-Key prüfen (Einstellungen → API-Anbieter)"
+        );
+        assert!(error_message("x", "HTTP 429: slow down", None).contains("kurz warten"));
+        assert_eq!(
+            error_message("faster-whisper", "Abbruch", None),
+            "Speech-to-Text (faster-whisper): Abbruch"
         );
     }
 

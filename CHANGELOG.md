@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Spracheingabe
+
+- Klarere Fehlermeldungen: nennen die Engine, ein Ausweichen auf die Cloud (inkl. der eigentlich gewählten lokalen Engine) und typische Ursachen (HTTP 401/403 → API-Key, HTTP 429 → Guthaben bzw. zu viele Anfragen)
+
 ### Modell-Favoriten
 
 - Neuer Tab „⭐ Modelle“ (Einstellungen, auch per Knopf oben in der Leiste): Suche über alle aktiven Anbieter mit Wortsuche, Filter „nur Bildeingabe“/„nur mit Werkzeugen“, Kontextlänge, Listen neu laden
