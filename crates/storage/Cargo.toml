@@ -12,3 +12,13 @@ workspace = true
 
 [dependencies]
 directories.workspace = true
+aiapp-core.workspace = true
+rusqlite.workspace = true
+keyring.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+log.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

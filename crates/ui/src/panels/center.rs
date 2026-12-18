@@ -1,6 +1,9 @@
 //! Mittlerer Bereich: Chat-Verlauf und Composer.
 
-use aiapp_core::Role;
+use std::rc::Rc;
+
+use aiapp_core::{ChangeKind, ChangeStatus, FileChange, MessageId, Role};
+use aiapp_fs_tools::change_diff;
 use eframe::egui::{
     self, Align, Button, Frame, Key, Layout, Margin, RichText, Stroke, TextEdit, Ui,
 };
@@ -33,6 +36,7 @@ pub fn chat(app: &mut AiApp, ui: &mut Ui) {
     ui.separator();
 
     let session_id = ui.make_persistent_id(session.id);
+    let mut resolve: Option<(MessageId, bool)> = None;
     egui::ScrollArea::vertical()
         .id_salt(session_id)
         .stick_to_bottom(true)
@@ -73,6 +77,26 @@ pub fn chat(app: &mut AiApp, ui: &mut Ui) {
                                 markdown::render(ui, &msg.content, &mut cx);
                             });
                     }
+                    Role::Tool if msg.file_change.is_some() => {
+                        let diff = app
+                            .diff_cache
+                            .entry(msg.id)
+                            .or_insert_with(|| {
+                                Rc::new(
+                                    msg.file_change
+                                        .as_ref()
+                                        .map(change_diff)
+                                        .unwrap_or_default(),
+                                )
+                            })
+                            .clone();
+                        if let Some(change) = &msg.file_change
+                            && let Some(approve) =
+                                file_change_card(ui, &msg.content, change, &diff, &mut cx)
+                        {
+                            resolve = Some((msg.id, approve));
+                        }
+                    }
                     Role::Tool => {
                         markdown::terminal_block(
                             ui,
@@ -90,6 +114,78 @@ pub fn chat(app: &mut AiApp, ui: &mut Ui) {
                 ui.add_space(10.0);
             }
         });
+
+    if let Some((message, approve)) = resolve {
+        app.resolve_file_change(message, approve);
+    }
+}
+
+/// Karte für eine vorgeschlagene Dateiänderung: Diff + Freigabe-Buttons.
+/// Liefert `Some(true)` für „Anwenden“, `Some(false)` für „Verwerfen“.
+fn file_change_card(
+    ui: &mut Ui,
+    text: &str,
+    change: &FileChange,
+    diff: &str,
+    cx: &mut MdContext<'_>,
+) -> Option<bool> {
+    let pal = *cx.pal;
+    let mut decision = None;
+    Frame::new()
+        .stroke(Stroke::new(1.0, pal.border))
+        .corner_radius(8)
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let kind = match change.kind {
+                    ChangeKind::Create => "Neue Datei",
+                    ChangeKind::Modify => "Änderung",
+                };
+                ui.label(
+                    RichText::new(format!("📝 {kind}"))
+                        .small()
+                        .color(pal.accent),
+                );
+                ui.label(RichText::new(&change.path).monospace());
+            });
+            markdown::render(ui, text, cx);
+            markdown::code_block(ui, "diff", diff.trim_end_matches('\n'), cx, 0);
+
+            ui.horizontal(|ui| match &change.status {
+                ChangeStatus::Pending => {
+                    let apply = Button::new(RichText::new("✔ Anwenden").color(pal.on_accent))
+                        .fill(pal.accent);
+                    if ui.add(apply).clicked() {
+                        decision = Some(true);
+                    }
+                    if ui.button("✖ Verwerfen").clicked() {
+                        decision = Some(false);
+                    }
+                    ui.label(
+                        RichText::new("wartet auf Freigabe")
+                            .small()
+                            .color(pal.warning),
+                    );
+                }
+                ChangeStatus::Applied => {
+                    ui.label(RichText::new("✔ Angewendet").color(pal.success));
+                }
+                ChangeStatus::Rejected => {
+                    ui.label(RichText::new("✖ Verworfen").color(pal.muted));
+                }
+                ChangeStatus::Failed(reason) => {
+                    ui.label(RichText::new(format!("⚠ Fehlgeschlagen: {reason}")).color(pal.error));
+                }
+                ChangeStatus::Expired => {
+                    ui.label(
+                        RichText::new("Abgelaufen (importiert) – kann nicht angewendet werden")
+                            .color(pal.muted),
+                    );
+                }
+            });
+        });
+    decision
 }
 
 pub fn composer(app: &mut AiApp, ui: &mut Ui) {

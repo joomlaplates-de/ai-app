@@ -227,7 +227,8 @@ fn flush(ui: &mut Ui, job: &mut LayoutJob, space_after: f32) {
     }
 }
 
-fn code_block(ui: &mut Ui, lang: &str, content: &str, cx: &mut MdContext<'_>, index: usize) {
+/// Code-Block mit Sprache, Kopieren-Button und Highlighting.
+pub fn code_block(ui: &mut Ui, lang: &str, content: &str, cx: &mut MdContext<'_>, index: usize) {
     let pal = cx.pal;
     Frame::new()
         .fill(pal.code_bg)

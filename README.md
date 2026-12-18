@@ -3,16 +3,22 @@
 Native, schlanke Linux-Desktop-App in Rust – eine lokale Alternative zu Claude Code.
 UI mit [egui/eframe](https://github.com/emilk/egui), kein Node.js.
 
-> **Status: Meilenstein 1 (MVP-UI).** Chat-Inhalte und Modelle sind noch Mock-Daten.
+> **Status: Meilenstein 2 (Persistenz & Dateien).** Chat-Antworten und Modelle sind noch Mock-Daten (echte API ab Meilenstein 3).
 
-## Funktionen (Meilenstein 1)
+## Funktionen
 
 - 3-Spalten-Layout mit verstellbaren Seitenleisten
-  - **Links:** Projekte und Sessions (Mock)
+  - **Links:** Projekte und Sessions
   - **Mitte:** Chat mit Markdown, Syntax-Highlighting, Diff-Farben, Terminal-Ausgaben; Composer mit Modellauswahl (Mock) und Platzhaltern für Bild/Datei/Mikrofon
-  - **Rechts:** echter, lesender Dateibaum (beachtet `.gitignore`) und Platzhalter für Browser-Use
+  - **Rechts:** Dateibaum des Projekts (beachtet `.gitignore`) und Platzhalter für Browser-Use
 - Theme-System mit JSON-Dateien: Presets *Dark*, *Light*, *Nord*, *Gruvbox*, Farbeditor mit Live-Vorschau, Speichern, Export und Import
 - Getrennte Schriftgrößen: `ui_font_size`, `chat_font_size`, `code_font_size`, `terminal_font_size`
+- Persistenz: Projekte, Sessions und Nachrichten in SQLite; Einstellungen in `settings.json` (automatisch gespeichert)
+- Projekte/Sessions anlegen, umbenennen, löschen (mit Bestätigung), Ordner zuordnen – per Rechtsklick
+- JSON-Export/-Import von Projekten und Sessions (`schema_version`, Validierung, neue IDs beim Import)
+- API-Anbieter (OpenRouter, OpenAI-kompatibel, eigene) mit Keys im System-Keyring
+- Dateien öffnen, bearbeiten, neu anlegen – Änderungen erscheinen als **Diff im Chat** und werden erst nach Freigabe geschrieben
+- Pfad-Sandbox: kein Zugriff außerhalb des Projektordners (auch nicht über `..` oder Symlinks), `.git/` ist schreibgeschützt
 
 ## Bauen & Starten
 
@@ -34,8 +40,8 @@ cargo test --workspace
 |---|---|---|
 | `crates/core` | `aiapp-core` | Domänentypen (Projekt, Session, Nachricht), Einstellungen |
 | `crates/theme` | `aiapp-theme` | Theme-Schema, Validierung, Presets, Laden/Speichern |
-| `crates/storage` | `aiapp-storage` | XDG-Pfade (M1); Persistenz, API-Keys, Export/Import (M2) |
-| `crates/fs_tools` | `aiapp-fs-tools` | Dateibaum (M1); Sandbox, Patch, Diff (M2); CLI (M3) |
+| `crates/storage` | `aiapp-storage` | XDG-Pfade, settings.json, SQLite, Secret-Store, Export/Import |
+| `crates/fs_tools` | `aiapp-fs-tools` | Dateibaum, Sandbox, Lesen/Schreiben, Edits, Diff; CLI (M3) |
 | `crates/api` | `aiapp-api` | OpenRouter / OpenAI-kompatibel, SSE (M3) |
 | `crates/stt` | `aiapp-stt` | `SpeechToTextProvider`, Cloud + lokal (M4) |
 | `crates/browser` | `aiapp-browser` | Browser-Use über CDP (M5) |
@@ -49,9 +55,10 @@ Alle lokalen Daten liegen **außerhalb** des Repositories:
 
 | Was | Wo |
 |---|---|
+| Einstellungen | `~/.config/ai-app/settings.json` (enthält **keine** API-Keys) |
 | Eigene Themes | `~/.config/ai-app/themes/*.json` |
-| Einstellungen, API-Keys (ab M2) | `~/.config/ai-app/` bzw. System-Keyring |
-| Chats, Projekte (ab M2) | `~/.local/share/ai-app/` |
+| API-Keys | System-Keyring (Secret Service); Fallback `~/.config/ai-app/secrets.json` mit Rechten 0600 |
+| Projekte, Sessions, Nachrichten | `~/.local/share/ai-app/ai-app.db` (SQLite) |
 
 Die `.gitignore` schließt zusätzlich `.env*`, Schlüssel, Datenbanken und lokale Konfigurationen aus.
 
@@ -84,10 +91,27 @@ Die `.gitignore` schließt zusätzlich `.env*`, Schlüssel, Datenbanken und loka
 Regeln: Farben streng `#RRGGBB`; `id` 1–64 Zeichen aus `a–z 0–9 - _`; unbekannte Felder werden abgelehnt;
 IDs der Presets (`dark`, `light`, `nord`, `gruvbox`) sind reserviert.
 
+## Export-Format
+
+```json
+{
+  "schema_version": 1,
+  "format": "ai-app",
+  "kind": "project",
+  "app_version": "0.1.0",
+  "exported_at": 1734550000000,
+  "project": { "name": "…", "path": "…", "created_at": 0, "updated_at": 0, "sessions": [ … ] },
+  "session": null
+}
+```
+
+Beim Import werden alle IDs neu vergeben, offene Dateiänderungen deaktiviert (ein Import löst nie Schreibzugriffe aus)
+und ein Projektordner nur übernommen, wenn er auf diesem Rechner existiert. API-Keys sind nie Teil eines Exports.
+
 ## Fahrplan
 
 1. **MVP-UI** ✅
-2. Persistenz & Dateien (sichere API-Keys, JSON-Export/-Import, Sandbox, Diff-Vorschau)
+2. **Persistenz & Dateien** ✅
 3. API & Agent-Loop (OpenRouter/OpenAI-kompatibel, SSE, Anhänge, Tool-Calls, CLI mit Freigabe)
 4. Speech-to-Text (Cloud + lokal: Blitztext / faster-whisper / whisper.cpp)
 5. Browser-Use (CDP, Screenshot-Vorschau, Log, Agent-Tools)

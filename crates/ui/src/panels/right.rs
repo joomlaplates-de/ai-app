@@ -1,6 +1,6 @@
 //! Rechte Seitenleiste: Dateibaum und Browser-Platzhalter.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use eframe::egui::{
     self, Align2, CollapsingHeader, FontId, Frame, Margin, RichText, Sense, Stroke, StrokeKind,
@@ -8,6 +8,7 @@ use eframe::egui::{
 };
 
 use crate::app::{AiApp, FileTree, RightTab};
+use crate::windows::FileEditor;
 
 pub fn show(app: &mut AiApp, ui: &mut Ui) {
     ui.horizontal(|ui| {
@@ -21,15 +22,32 @@ pub fn show(app: &mut AiApp, ui: &mut Ui) {
     }
 }
 
+/// Aktionen aus dem Dateibaum (werden nach dem Zeichnen ausgeführt).
+enum TreeAction {
+    Open(PathBuf),
+    NewFileIn(PathBuf),
+    CopyPath(String),
+}
+
 fn files(app: &mut AiApp, ui: &mut Ui) {
     let root = app.workspace.project().and_then(|p| p.path.clone());
+    let mut action = None;
 
     ui.horizontal(|ui| {
         if ui.button("Ordner wählen …").clicked() {
-            app.pick_project_folder();
+            app.pick_project_folder(app.workspace.selected_project);
         }
-        if root.is_some() && ui.button("⟳").on_hover_text("Neu laden").clicked() {
-            app.files.reload();
+        if let Some(root) = &root {
+            if ui
+                .button("+ Datei")
+                .on_hover_text("Neue Datei anlegen")
+                .clicked()
+            {
+                action = Some(TreeAction::NewFileIn(root.clone()));
+            }
+            if ui.button("⟳").on_hover_text("Neu laden").clicked() {
+                app.files.reload();
+            }
         }
     });
 
@@ -40,23 +58,27 @@ fn files(app: &mut AiApp, ui: &mut Ui) {
     };
 
     ui.label(RichText::new(root.display().to_string()).small().weak())
-        .on_hover_text("Nur lesend – Bearbeiten folgt in Meilenstein 2");
+        .on_hover_text("Klick öffnet eine Datei, Rechtsklick zeigt weitere Aktionen");
     ui.add_space(4.0);
 
-    let selected = app.files.selected.clone();
     egui::ScrollArea::both()
         .auto_shrink([false, false])
-        .max_height(ui.available_height() - if selected.is_some() { 28.0 } else { 0.0 })
-        .show(ui, |ui| dir_children(ui, &mut app.files, &root));
+        .show(ui, |ui| {
+            dir_children(ui, &mut app.files, &root, &mut action)
+        });
 
-    if let Some(path) = selected {
-        ui.separator();
-        let shown = path.strip_prefix(&root).unwrap_or(&path);
-        ui.label(RichText::new(format!("Ausgewählt: {}", shown.display())).small());
+    match action {
+        Some(TreeAction::Open(path)) => app.open_file(&path),
+        Some(TreeAction::NewFileIn(dir)) => {
+            let rel = app.files.relative(&dir).unwrap_or_default();
+            app.windows.file_editor = Some(FileEditor::new_file(&rel));
+        }
+        Some(TreeAction::CopyPath(rel)) => ui.ctx().copy_text(rel),
+        None => {}
     }
 }
 
-fn dir_children(ui: &mut Ui, tree: &mut FileTree, dir: &Path) {
+fn dir_children(ui: &mut Ui, tree: &mut FileTree, dir: &Path, action: &mut Option<TreeAction>) {
     let nodes = match tree.children(dir) {
         Ok(nodes) => nodes,
         Err(err) => {
@@ -68,18 +90,38 @@ fn dir_children(ui: &mut Ui, tree: &mut FileTree, dir: &Path) {
         ui.label(RichText::new("(leer)").small().weak());
     }
     for node in nodes.iter() {
+        let rel = tree.relative(&node.path).unwrap_or_default();
         if node.is_dir {
-            CollapsingHeader::new(format!("📁 {}", node.name))
+            let response = CollapsingHeader::new(format!("📁 {}", node.name))
                 .id_salt(&node.path)
-                .show(ui, |ui| dir_children(ui, tree, &node.path));
+                .show(ui, |ui| dir_children(ui, tree, &node.path, action));
+            response.header_response.context_menu(|ui| {
+                if ui.button("Neue Datei hier …").clicked() {
+                    *action = Some(TreeAction::NewFileIn(node.path.clone()));
+                    ui.close();
+                }
+                if ui.button("Pfad kopieren").clicked() {
+                    *action = Some(TreeAction::CopyPath(rel.clone()));
+                    ui.close();
+                }
+            });
         } else {
             let is_selected = tree.selected.as_ref() == Some(&node.path);
-            if ui
-                .selectable_label(is_selected, format!("📄 {}", node.name))
-                .clicked()
-            {
+            let response = ui.selectable_label(is_selected, format!("📄 {}", node.name));
+            if response.clicked() {
                 tree.selected = Some(node.path.clone());
+                *action = Some(TreeAction::Open(node.path.clone()));
             }
+            response.context_menu(|ui| {
+                if ui.button("Öffnen").clicked() {
+                    *action = Some(TreeAction::Open(node.path.clone()));
+                    ui.close();
+                }
+                if ui.button("Pfad kopieren").clicked() {
+                    *action = Some(TreeAction::CopyPath(rel.clone()));
+                    ui.close();
+                }
+            });
         }
     }
 }

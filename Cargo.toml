@@ -31,6 +31,9 @@ uuid = { version = "1", features = ["v4", "serde"] }
 log = "0.4"
 env_logger = "0.11"
 tempfile = "3"
+rusqlite = { version = "0.44", features = ["bundled"] }
+keyring = "4.2"
+similar = "3"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
