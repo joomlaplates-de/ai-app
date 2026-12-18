@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=ai-app
+GenericName=KI-Coding-Assistent
+Comment=Lokaler KI-Assistent für Code, Dateien und Browser
+Exec=@BIN@
+Icon=ai-app
+Terminal=false
+Categories=Development;IDE;
+Keywords=AI;KI;Chat;Agent;Code;LLM;
+StartupWMClass=ai-app
+StartupNotify=true

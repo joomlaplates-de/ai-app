@@ -34,6 +34,16 @@ sudo apt install build-essential pkg-config libxkbcommon-dev libwayland-dev libx
 
 Für Browser-Use zur Laufzeit: Google Chrome, Chromium, Edge oder Brave.
 
+### Ins Startmenü installieren
+
+```bash
+packaging/install-desktop.sh              # baut Release, installiert nach ~/.cargo/bin + Startmenü-Eintrag
+packaging/install-desktop.sh --uninstall  # entfernt Programm, Eintrag und Icon (Daten bleiben)
+```
+
+Danach erscheint **ai-app** im Startmenü unter *Entwicklung*; per Rechtsklick → *Zu Favoriten hinzufügen*
+landet es in den Favoriten. Nach Code-Änderungen das Skript erneut ausführen.
+
 ```bash
 cargo run            # Debug
 cargo run --release  # optimiert, gestrippt

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Installation
+
+- `packaging/install-desktop.sh`: Release-Build nach `~/.cargo/bin`, Startmenü-Eintrag (`ai-app.desktop`) und SVG-Icon für den aktuellen Nutzer; `--uninstall` entfernt alles außer den Daten
+
 ### Meilenstein 5 – Browser-Use
 
 - `browser`: Chrome/Chromium-Start mit eigenem Profil (Port über `DevToolsActivePort`), schlanker CDP-Client über WebSocket (tokio-tungstenite) mit Zeitlimit pro Befehl
