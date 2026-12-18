@@ -2,6 +2,7 @@
 
 pub mod dialogs;
 pub mod file_editor;
+pub mod models;
 pub mod settings;
 pub mod theme_editor;
 
@@ -21,6 +22,8 @@ use crate::app::AiApp;
 pub struct Windows {
     pub settings_open: bool,
     pub settings_tab: SettingsTab,
+    /// Zustand des Tabs „Modelle“.
+    pub models: models::ModelsTab,
     pub theme_editor: Option<ThemeEditor>,
     pub confirm: Option<Confirm>,
     pub rename: Option<Rename>,

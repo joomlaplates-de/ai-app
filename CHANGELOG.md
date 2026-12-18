@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Modell-Favoriten
+
+- Neuer Tab „⭐ Modelle“ (Einstellungen, auch per Knopf oben in der Leiste): Suche über alle aktiven Anbieter mit Wortsuche, Filter „nur Bildeingabe“/„nur mit Werkzeugen“, Kontextlänge, Listen neu laden
+- Favoriten: per Stern hinzufügen/entfernen, Reihenfolge ändern, als aktives Modell verwenden, Modell-IDs manuell ergänzen; gespeichert in `settings.json` (`favorite_models`)
+- Modellauswahl im Composer: Favoriten oben, „Alle Modelle“ eingeklappt (bei Suche aufgeklappt), Stern direkt in der Liste, Link „Modelle & Favoriten verwalten“
+
 ### Installation
 
 - `packaging/install-desktop.sh`: Release-Build nach `~/.cargo/bin`, Startmenü-Eintrag (`ai-app.desktop`) und SVG-Icon für den aktuellen Nutzer; `--uninstall` entfernt alles außer den Daten

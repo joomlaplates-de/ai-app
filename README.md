@@ -20,6 +20,7 @@ UI mit [egui/eframe](https://github.com/emilk/egui), kein Node.js.
 - Dateien öffnen, bearbeiten, neu anlegen – Änderungen erscheinen als **Diff im Chat** und werden erst nach Freigabe geschrieben
 - Pfad-Sandbox: kein Zugriff außerhalb des Projektordners (auch nicht über `..` oder Symlinks), `.git/` ist schreibgeschützt
 - Chat mit OpenRouter und OpenAI-kompatiblen Endpunkten (OpenAI, Ollama, LM Studio …): Modellliste live, SSE-Streaming, Stopp-Knopf
+- **⭐ Modelle** (oben in der Leiste bzw. Einstellungen → Modelle): Modelle aller Anbieter durchsuchen (mehrere Wörter, nur Vision, nur mit Werkzeugen), Favoriten festlegen, sortieren und eigene Modell-IDs ergänzen. Favoriten stehen in der Modellauswahl unter dem Eingabefeld ganz oben; der Stern ☆/★ funktioniert auch direkt dort
 - Agent mit Werkzeugen – siehe unten
 - Spracheingabe über das Mikrofon (Cloud oder lokal) – siehe unten
 - Browser-Use: Chrome/Chromium über CDP, für dich und für den Agenten – siehe unten

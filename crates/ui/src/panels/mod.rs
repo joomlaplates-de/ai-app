@@ -32,6 +32,13 @@ pub fn top_bar(app: &mut AiApp, ui: &mut Ui) {
         if ui.button("🎨 Theme-Editor").clicked() && app.windows.theme_editor.is_none() {
             app.windows.theme_editor = Some(ThemeEditor::from_base(app.active_theme()));
         }
+        if ui
+            .button("⭐ Modelle")
+            .on_hover_text("Modelle suchen und Favoriten festlegen")
+            .clicked()
+        {
+            crate::windows::models::open(app);
+        }
         if ui.button("⚙ Einstellungen").clicked() {
             app.windows.settings_open = !app.windows.settings_open;
         }

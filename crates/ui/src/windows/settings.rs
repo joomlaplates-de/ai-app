@@ -15,6 +15,7 @@ pub enum SettingsTab {
     #[default]
     Appearance,
     Providers,
+    Models,
     Agent,
     Speech,
     Browser,
@@ -27,12 +28,13 @@ pub fn show(app: &mut AiApp, ctx: &egui::Context) {
         .open(&mut open)
         .collapsible(false)
         .resizable(true)
-        .default_width(540.0)
+        .default_width(600.0)
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
                 let tab = &mut app.windows.settings_tab;
                 ui.selectable_value(tab, SettingsTab::Appearance, "Darstellung");
                 ui.selectable_value(tab, SettingsTab::Providers, "API-Anbieter");
+                ui.selectable_value(tab, SettingsTab::Models, "⭐ Modelle");
                 ui.selectable_value(tab, SettingsTab::Agent, "Agent");
                 ui.selectable_value(tab, SettingsTab::Speech, "Sprache");
                 ui.selectable_value(tab, SettingsTab::Browser, "Browser");
@@ -42,6 +44,7 @@ pub fn show(app: &mut AiApp, ctx: &egui::Context) {
             match app.windows.settings_tab {
                 SettingsTab::Appearance => appearance(app, ui),
                 SettingsTab::Providers => providers(app, ui),
+                SettingsTab::Models => super::models::show(app, ui),
                 SettingsTab::Agent => agent(app, ui),
                 SettingsTab::Speech => speech(app, ui),
                 SettingsTab::Browser => browser(app, ui),

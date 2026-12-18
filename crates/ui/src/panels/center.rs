@@ -17,6 +17,7 @@ use crate::agent::tools::ToolCall;
 use crate::app::AiApp;
 use crate::markdown::{self, MdContext};
 use crate::style::{Palette, chat_text_style};
+use crate::windows::models;
 
 /// Höchstzahl angezeigter Modelle je Anbieter (Rest über den Filter).
 const MAX_LISTED_MODELS: usize = 150;
@@ -579,19 +580,71 @@ pub fn composer(app: &mut AiApp, ui: &mut Ui) {
 }
 
 /// Modellauswahl: alle aktiven Anbieter mit ihren (live geladenen) Modellen.
+/// Aktionen aus der Modellauswahl (werden nach dem Zeichnen ausgeführt).
+#[derive(Default)]
+struct PickerActions {
+    chosen: Option<ModelRef>,
+    toggle: Option<ModelRef>,
+    refresh: Option<String>,
+    manage: bool,
+}
+
+/// Ein Modell-Eintrag mit Stern zum (Ent-)Favorisieren.
+fn picker_entry(
+    ui: &mut Ui,
+    pal: &Palette,
+    model: ModelRef,
+    text: String,
+    hover: Option<String>,
+    (selected, favorite): (bool, bool),
+    actions: &mut PickerActions,
+) {
+    ui.horizontal(|ui| {
+        let star = if favorite {
+            RichText::new("★").color(pal.warning)
+        } else {
+            RichText::new("☆").color(pal.muted)
+        };
+        if ui
+            .add(Button::new(star).small().frame(false))
+            .on_hover_text(if favorite {
+                "Aus den Favoriten entfernen"
+            } else {
+                "Zu den Favoriten hinzufügen"
+            })
+            .clicked()
+        {
+            actions.toggle = Some(model.clone());
+        }
+        let mut response = ui.selectable_label(selected, text);
+        if let Some(hover) = hover {
+            response = response.on_hover_text(hover);
+        }
+        if response.clicked() {
+            actions.chosen = Some(model);
+            ui.close();
+        }
+    });
+}
+
 fn model_picker(app: &mut AiApp, ui: &mut Ui) {
     let pal = app.pal;
-    let label = app
-        .settings
-        .model
+    let current = app.settings.model.clone();
+    let label = current
         .as_ref()
         .map(|m| m.model_id.clone())
         .unwrap_or_else(|| "Modell wählen …".into());
-    let short: String = if label.chars().count() > 36 {
-        format!("{}…", label.chars().take(35).collect::<String>())
+    let mut short: String = if label.chars().count() > 34 {
+        format!("{}…", label.chars().take(33).collect::<String>())
     } else {
         label
     };
+    if current
+        .as_ref()
+        .is_some_and(|m| app.settings.is_favorite(m))
+    {
+        short = format!("★ {short}");
+    }
     let providers: Vec<(String, String)> = app
         .settings
         .providers
@@ -599,101 +652,158 @@ fn model_picker(app: &mut AiApp, ui: &mut Ui) {
         .filter(|p| p.enabled)
         .map(|p| (p.id.clone(), p.name.clone()))
         .collect();
+    let provider_name = |id: &str| {
+        providers
+            .iter()
+            .find(|(pid, _)| pid == id)
+            .map(|(_, name)| name.clone())
+    };
 
-    let mut chosen: Option<ModelRef> = None;
-    let mut refresh: Option<String> = None;
+    let mut actions = PickerActions::default();
     let models = &app.agent.models;
-    let current = &app.settings.model;
+    let settings = &app.settings;
     let filter_text = &mut app.composer.model_filter;
 
     let response = egui::ComboBox::from_id_salt("model_select")
         .selected_text(short)
         .width(240.0)
-        .height(440.0)
+        .height(460.0)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
         .show_ui(ui, |ui| {
-            ui.set_min_width(380.0);
+            ui.set_min_width(400.0);
             ui.add(
                 TextEdit::singleline(filter_text)
-                    .hint_text("Filtern, z. B. claude, gpt, vision …")
+                    .hint_text("Suchen, z. B. claude, gpt, vision …")
                     .desired_width(f32::INFINITY),
             );
             let filter = filter_text.trim().to_lowercase();
+            let model_info = |m: &ModelRef| match models.get(&m.provider_id) {
+                Some(list) => list.find(&m.model_id),
+                None => None,
+            };
+
+            // Favoriten
+            let favorites: Vec<&ModelRef> = settings
+                .favorite_models
+                .iter()
+                .filter(|m| provider_name(&m.provider_id).is_some())
+                .filter(|m| {
+                    filter.is_empty()
+                        || model_info(m).map_or_else(
+                            || m.model_id.to_lowercase().contains(&filter),
+                            |info| models::matches(info, &filter),
+                        )
+                })
+                .collect();
+            if !favorites.is_empty() {
+                ui.add_space(4.0);
+                ui.label(RichText::new("⭐ Favoriten").strong());
+                for fav in favorites {
+                    let info = model_info(fav);
+                    let mut text = fav.model_id.clone();
+                    if let Some(info) = info {
+                        text.push_str(&models::badges(info));
+                    }
+                    if providers.len() > 1
+                        && let Some(name) = provider_name(&fav.provider_id)
+                    {
+                        text.push_str(&format!("  · {name}"));
+                    }
+                    picker_entry(
+                        ui,
+                        &pal,
+                        fav.clone(),
+                        text,
+                        info.map(models::hover),
+                        (current.as_ref() == Some(fav), true),
+                        &mut actions,
+                    );
+                }
+                ui.separator();
+            }
+
             if providers.is_empty() {
                 ui.label(
                     RichText::new("Kein Anbieter aktiv – Einstellungen → API-Anbieter")
                         .color(pal.warning),
                 );
             }
-            for (pid, name) in &providers {
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(name).strong());
-                    if ui
-                        .small_button("↻")
-                        .on_hover_text("Liste neu laden")
-                        .clicked()
-                    {
-                        refresh = Some(pid.clone());
-                    }
-                });
-                match models.get(pid) {
-                    None | Some(ModelList::Loading) => {
-                        ui.horizontal(|ui| {
-                            ui.add(Spinner::new().size(12.0));
-                            ui.label(RichText::new("lädt …").weak());
-                        });
-                    }
-                    Some(ModelList::Failed(e)) => {
-                        ui.label(RichText::new(e).small().color(pal.error));
-                    }
-                    Some(ModelList::Ready(list)) => {
-                        let mut shown = 0;
-                        for m in list.iter().filter(|m| {
-                            filter.is_empty()
-                                || m.id.to_lowercase().contains(&filter)
-                                || m.name.to_lowercase().contains(&filter)
-                                || (filter == "vision" && m.supports_images == Some(true))
-                        }) {
-                            if shown >= MAX_LISTED_MODELS {
-                                ui.label(
-                                    RichText::new("… weitere – Filter verwenden").small().weak(),
-                                );
-                                break;
-                            }
-                            shown += 1;
-                            let selected = current
-                                .as_ref()
-                                .is_some_and(|c| c.provider_id == *pid && c.model_id == m.id);
-                            let mut text = m.id.clone();
-                            if m.supports_images == Some(true) {
-                                text.push_str("  🖼");
-                            }
-                            if m.supports_tools == Some(false) {
-                                text.push_str("  (ohne Werkzeuge)");
-                            }
-                            let mut hover = m.name.clone();
-                            if let Some(ctx) = m.context_length {
-                                hover.push_str(&format!("\nKontext: {} Tokens", ctx));
-                            }
-                            if ui
-                                .selectable_label(selected, text)
-                                .on_hover_text(hover)
-                                .clicked()
+
+            // Alle Modelle: mit Favoriten und ohne Suche eingeklappt.
+            let collapse = !settings.favorite_models.is_empty() && filter.is_empty();
+            let mut all_models = |ui: &mut Ui| {
+                for (pid, name) in &providers {
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(name).strong());
+                        if ui
+                            .small_button("↻")
+                            .on_hover_text("Liste neu laden")
+                            .clicked()
+                        {
+                            actions.refresh = Some(pid.clone());
+                        }
+                    });
+                    match models.get(pid) {
+                        None | Some(ModelList::Loading) => {
+                            ui.horizontal(|ui| {
+                                ui.add(Spinner::new().size(12.0));
+                                ui.label(RichText::new("lädt …").weak());
+                            });
+                        }
+                        Some(ModelList::Failed(e)) => {
+                            ui.label(RichText::new(e).small().color(pal.error));
+                        }
+                        Some(ModelList::Ready(list)) => {
+                            let mut shown = 0;
+                            for m in list
+                                .iter()
+                                .filter(|m| filter.is_empty() || models::matches(m, &filter))
                             {
-                                chosen = Some(ModelRef {
+                                if shown >= MAX_LISTED_MODELS {
+                                    ui.label(
+                                        RichText::new("… weitere – Suche verwenden").small().weak(),
+                                    );
+                                    break;
+                                }
+                                shown += 1;
+                                let model = ModelRef {
                                     provider_id: pid.clone(),
                                     model_id: m.id.clone(),
-                                });
-                                ui.close();
+                                };
+                                let selected = current.as_ref() == Some(&model);
+                                let favorite = settings.is_favorite(&model);
+                                picker_entry(
+                                    ui,
+                                    &pal,
+                                    model,
+                                    format!("{}{}", m.id, models::badges(m)),
+                                    Some(models::hover(m)),
+                                    (selected, favorite),
+                                    &mut actions,
+                                );
+                            }
+                            if shown == 0 {
+                                ui.label(RichText::new("Keine Treffer").small().weak());
                             }
                         }
-                        if shown == 0 {
-                            ui.label(RichText::new("Keine Treffer").small().weak());
-                        }
                     }
+                    ui.separator();
                 }
-                ui.separator();
+            };
+            if collapse {
+                egui::CollapsingHeader::new("Alle Modelle")
+                    .id_salt("picker_all_models")
+                    .default_open(false)
+                    .show(ui, |ui| all_models(ui));
+            } else {
+                all_models(ui);
+            }
+
+            ui.add_space(2.0);
+            if ui.button("⭐ Modelle & Favoriten verwalten …").clicked() {
+                actions.manage = true;
+                ui.close();
             }
         });
 
@@ -702,11 +812,18 @@ fn model_picker(app: &mut AiApp, ui: &mut Ui) {
             app.ensure_models(pid);
         }
     }
-    if let Some(pid) = refresh {
+    if let Some(pid) = actions.refresh {
         app.refresh_models(&pid);
     }
-    if let Some(model) = chosen {
+    if let Some(model) = actions.toggle {
+        app.settings.toggle_favorite(&model);
+    }
+    if let Some(model) = actions.chosen {
         app.settings.model = Some(model);
         app.composer.model_filter.clear();
+    }
+    if actions.manage {
+        app.composer.model_filter.clear();
+        crate::windows::models::open(app);
     }
 }

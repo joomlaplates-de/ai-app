@@ -267,6 +267,8 @@ pub struct AppSettings {
     pub sample_data_created: bool,
     /// Im Composer gewähltes Modell.
     pub model: Option<ModelRef>,
+    /// Favorisierte Modelle in eigener Reihenfolge (oben in der Modellauswahl).
+    pub favorite_models: Vec<ModelRef>,
     pub agent: AgentSettings,
     pub speech: SpeechSettings,
     pub browser: BrowserSettings,
@@ -283,6 +285,7 @@ impl Default for AppSettings {
             last_session: None,
             sample_data_created: false,
             model: None,
+            favorite_models: Vec::new(),
             agent: AgentSettings::default(),
             speech: SpeechSettings::default(),
             browser: BrowserSettings::default(),
@@ -302,6 +305,17 @@ impl AppSettings {
         if self.theme_id.trim().is_empty() {
             self.theme_id = "dark".into();
         }
+        // Leere Einträge und Doppelte entfernen (Reihenfolge bleibt).
+        let mut seen = Vec::new();
+        self.favorite_models.retain(|m| {
+            let ok = !m.provider_id.trim().is_empty()
+                && !m.model_id.trim().is_empty()
+                && !seen.contains(m);
+            if ok {
+                seen.push(m.clone());
+            }
+            ok
+        });
         // Mitgelieferte Anbieter immer verfügbar halten.
         for default in ProviderConfig::defaults() {
             if !self.providers.iter().any(|p| p.id == default.id) {
@@ -310,11 +324,69 @@ impl AppSettings {
         }
         self
     }
+
+    pub fn is_favorite(&self, model: &ModelRef) -> bool {
+        self.favorite_models.contains(model)
+    }
+
+    /// Fügt ein Modell zu den Favoriten hinzu oder entfernt es; liefert den neuen Zustand.
+    pub fn toggle_favorite(&mut self, model: &ModelRef) -> bool {
+        if let Some(pos) = self.favorite_models.iter().position(|m| m == model) {
+            self.favorite_models.remove(pos);
+            false
+        } else {
+            self.favorite_models.push(model.clone());
+            true
+        }
+    }
+
+    /// Verschiebt einen Favoriten um `delta` Plätze (begrenzt auf die Liste).
+    pub fn move_favorite(&mut self, index: usize, delta: isize) {
+        let len = self.favorite_models.len();
+        if index >= len {
+            return;
+        }
+        let target = (index as isize + delta).clamp(0, len as isize - 1) as usize;
+        let item = self.favorite_models.remove(index);
+        self.favorite_models.insert(target, item);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn manages_favorite_models() {
+        let m = |p: &str, id: &str| ModelRef {
+            provider_id: p.into(),
+            model_id: id.into(),
+        };
+        let mut s = AppSettings::default();
+        assert!(s.toggle_favorite(&m("openrouter", "a")));
+        assert!(s.toggle_favorite(&m("openrouter", "b")));
+        assert!(s.toggle_favorite(&m("openai", "c")));
+        assert!(s.is_favorite(&m("openrouter", "b")));
+        s.move_favorite(2, -5);
+        assert_eq!(s.favorite_models[0], m("openai", "c"));
+        s.move_favorite(0, 1);
+        assert_eq!(s.favorite_models[1], m("openai", "c"));
+        s.move_favorite(9, 1); // ignoriert
+        assert!(!s.toggle_favorite(&m("openrouter", "a")));
+        assert_eq!(s.favorite_models.len(), 2);
+
+        s.favorite_models.push(m("openai", "c"));
+        s.favorite_models.push(m("", "x"));
+        let s = s.sanitized();
+        assert_eq!(
+            s.favorite_models,
+            vec![m("openai", "c"), m("openrouter", "b")]
+        );
+
+        // Ältere settings.json ohne Feld
+        let old: AppSettings = serde_json::from_str(r#"{"theme_id":"dark"}"#).unwrap();
+        assert!(old.favorite_models.is_empty());
+    }
 
     #[test]
     fn clamps_font_sizes() {
