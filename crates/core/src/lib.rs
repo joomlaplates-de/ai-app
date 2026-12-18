@@ -7,7 +7,8 @@ pub mod model;
 pub mod settings;
 
 pub use model::{
-    ChangeKind, ChangeStatus, FileChange, Message, MessageId, Project, ProjectId, Role, Session,
-    SessionId, now_ms,
+    Attachment, AttachmentKind, ChangeKind, ChangeStatus, FileChange, Message, MessageId,
+    MessageMeta, Project, ProjectId, Role, Session, SessionId, ToolCallRecord, ToolRun, ToolState,
+    now_ms,
 };
-pub use settings::{AppSettings, FontSizes, ProviderConfig, ProviderKind};
+pub use settings::{AgentSettings, AppSettings, FontSizes, ModelRef, ProviderConfig, ProviderKind};

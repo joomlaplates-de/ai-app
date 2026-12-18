@@ -101,6 +101,60 @@ impl ProviderConfig {
     }
 }
 
+/// Gewähltes Modell: Anbieter-ID plus Modell-ID des Anbieters.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelRef {
+    pub provider_id: String,
+    pub model_id: String,
+}
+
+impl ModelRef {
+    /// Anzeige- und Speicherform `anbieter/modell`.
+    pub fn label(&self) -> String {
+        format!("{}/{}", self.provider_id, self.model_id)
+    }
+}
+
+/// Verhalten des Agenten.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentSettings {
+    /// Rein lesende Befehle (z. B. `ls`, `git status`) ohne Rückfrage ausführen.
+    pub auto_run_read_only_commands: bool,
+    /// Zeitlimit für Shell-Befehle in Sekunden.
+    pub command_timeout_secs: u64,
+    /// Höchstzahl an Modell-Anfragen pro Nutzer-Nachricht.
+    pub max_steps: u32,
+    /// Zusätzliche Anweisungen, die an den System-Prompt angehängt werden.
+    pub extra_instructions: String,
+}
+
+impl AgentSettings {
+    pub const TIMEOUT_RANGE: std::ops::RangeInclusive<u64> = 5..=3600;
+    pub const STEPS_RANGE: std::ops::RangeInclusive<u32> = 1..=100;
+
+    pub fn sanitized(mut self) -> Self {
+        self.command_timeout_secs = self
+            .command_timeout_secs
+            .clamp(*Self::TIMEOUT_RANGE.start(), *Self::TIMEOUT_RANGE.end());
+        self.max_steps = self
+            .max_steps
+            .clamp(*Self::STEPS_RANGE.start(), *Self::STEPS_RANGE.end());
+        self
+    }
+}
+
+impl Default for AgentSettings {
+    fn default() -> Self {
+        Self {
+            auto_run_read_only_commands: false,
+            command_timeout_secs: 120,
+            max_steps: 25,
+            extra_instructions: String::new(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
@@ -113,6 +167,9 @@ pub struct AppSettings {
     pub last_session: Option<SessionId>,
     /// Beispielprojekte wurden beim ersten Start angelegt.
     pub sample_data_created: bool,
+    /// Im Composer gewähltes Modell.
+    pub model: Option<ModelRef>,
+    pub agent: AgentSettings,
 }
 
 impl Default for AppSettings {
@@ -125,6 +182,8 @@ impl Default for AppSettings {
             last_project: None,
             last_session: None,
             sample_data_created: false,
+            model: None,
+            agent: AgentSettings::default(),
         }
     }
 }
@@ -134,6 +193,7 @@ impl AppSettings {
     pub fn sanitized(mut self) -> Self {
         self.schema_version = SETTINGS_SCHEMA_VERSION;
         self.fonts = self.fonts.clamped();
+        self.agent = self.agent.sanitized();
         if self.theme_id.trim().is_empty() {
             self.theme_id = "dark".into();
         }
@@ -186,6 +246,21 @@ mod tests {
         assert!(!p.base_url_is_valid());
         p.base_url = "https://".into();
         assert!(!p.base_url_is_valid());
+    }
+
+    #[test]
+    fn agent_settings_are_clamped() {
+        let s = AppSettings {
+            agent: AgentSettings {
+                command_timeout_secs: 0,
+                max_steps: 10_000,
+                ..AgentSettings::default()
+            },
+            ..AppSettings::default()
+        }
+        .sanitized();
+        assert_eq!(s.agent.command_timeout_secs, 5);
+        assert_eq!(s.agent.max_steps, 100);
     }
 
     #[test]

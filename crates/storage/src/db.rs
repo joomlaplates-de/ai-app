@@ -6,14 +6,15 @@
 use std::path::{Path, PathBuf};
 
 use aiapp_core::{
-    FileChange, Message, MessageId, Project, ProjectId, Role, Session, SessionId, now_ms,
+    FileChange, Message, MessageId, MessageMeta, Project, ProjectId, Role, Session, SessionId,
+    now_ms,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::{Result, StorageError, io_err};
 
 /// Aktuelle Schema-Version (PRAGMA user_version).
-const SCHEMA_VERSION: i32 = 1;
+const SCHEMA_VERSION: i32 = 2;
 
 const MIGRATION_V1: &str = "
 CREATE TABLE projects (
@@ -43,6 +44,9 @@ CREATE TABLE messages (
 );
 CREATE INDEX idx_messages_session ON messages(session_id, seq);
 ";
+
+/// v2: Zusatzdaten je Nachricht (Werkzeugaufrufe, Anhänge, Modell) als JSON.
+const MIGRATION_V2: &str = "ALTER TABLE messages ADD COLUMN meta TEXT;";
 
 pub struct Database {
     conn: Connection,
@@ -83,6 +87,12 @@ impl Database {
             let tx = self.conn.transaction()?;
             tx.execute_batch(MIGRATION_V1)?;
             tx.pragma_update(None, "user_version", 1)?;
+            tx.commit()?;
+        }
+        if version < 2 {
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(MIGRATION_V2)?;
+            tx.pragma_update(None, "user_version", 2)?;
             tx.commit()?;
         }
         Ok(())
@@ -152,7 +162,7 @@ impl Database {
 
     pub fn load_messages(&self, session: SessionId) -> Result<Vec<Message>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, role, content, created_at, file_change FROM messages
+            "SELECT id, role, content, created_at, file_change, meta FROM messages
              WHERE session_id = ?1 ORDER BY seq",
         )?;
         let rows = stmt.query_map([session.to_string()], |r| {
@@ -162,22 +172,28 @@ impl Database {
                 r.get::<_, String>(2)?,
                 r.get::<_, i64>(3)?,
                 r.get::<_, Option<String>>(4)?,
+                r.get::<_, Option<String>>(5)?,
             ))
         })?;
         let mut messages = Vec::new();
         for row in rows {
-            let (id, role, content, created_at, file_change) = row?;
+            let (id, role, content, created_at, file_change, meta) = row?;
             let role = Role::parse(&role)
                 .ok_or_else(|| StorageError::Invalid(format!("unbekannte Rolle {role:?}")))?;
             let file_change = file_change
                 .map(|json| serde_json::from_str::<FileChange>(&json))
                 .transpose()?;
+            let meta = meta
+                .map(|json| serde_json::from_str::<MessageMeta>(&json))
+                .transpose()?
+                .unwrap_or_default();
             messages.push(Message {
                 id: parse_id(&id, MessageId::parse)?,
                 role,
                 content,
                 created_at,
                 file_change,
+                meta,
             });
         }
         Ok(messages)
@@ -296,6 +312,52 @@ impl Database {
         Ok(())
     }
 
+    /// Speichert Inhalt, Dateiänderung und Zusatzdaten einer vorhandenen Nachricht.
+    pub fn update_message(&self, message: &Message) -> Result<()> {
+        let (file_change, meta) = message_json(message)?;
+        let updated = self.conn.execute(
+            "UPDATE messages SET content = ?2, file_change = ?3, meta = ?4 WHERE id = ?1",
+            params![message.id.to_string(), message.content, file_change, meta],
+        )?;
+        if updated == 0 {
+            return Err(StorageError::Invalid(format!(
+                "Nachricht {} nicht gefunden",
+                message.id
+            )));
+        }
+        Ok(())
+    }
+
+    /// Setzt beim Start alle offenen „läuft“-Werkzeugaufrufe auf abgebrochen
+    /// (der Prozess dazu existiert nach einem Neustart nicht mehr).
+    /// Liefert die Anzahl geänderter Nachrichten.
+    pub fn cancel_stale_tool_runs(&self) -> Result<usize> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, meta FROM messages WHERE meta LIKE '%\"state\":\"running\"%'")?;
+        let rows: Vec<(String, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<std::result::Result<_, _>>()?;
+        let mut changed = 0;
+        for (id, json) in rows {
+            let mut meta: MessageMeta = serde_json::from_str(&json)?;
+            if let Some(run) = meta.tool.as_mut()
+                && run.state == aiapp_core::ToolState::Running
+            {
+                run.finish(
+                    aiapp_core::ToolState::Cancelled,
+                    "Abgebrochen: Die App wurde während der Ausführung beendet.",
+                );
+                self.conn.execute(
+                    "UPDATE messages SET meta = ?2 WHERE id = ?1",
+                    params![id, serde_json::to_string(&meta)?],
+                )?;
+                changed += 1;
+            }
+        }
+        Ok(changed)
+    }
+
     /// Prüft, ob eine Session existiert (z. B. für die zuletzt geöffnete).
     pub fn session_exists(&self, id: SessionId) -> Result<bool> {
         Ok(self
@@ -334,14 +396,10 @@ fn insert_message_tx(
     seq: i64,
     m: &Message,
 ) -> Result<()> {
-    let file_change = m
-        .file_change
-        .as_ref()
-        .map(serde_json::to_string)
-        .transpose()?;
+    let (file_change, meta) = message_json(m)?;
     tx.execute(
-        "INSERT INTO messages (id, session_id, seq, role, content, created_at, file_change)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO messages (id, session_id, seq, role, content, created_at, file_change, meta)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             m.id.to_string(),
             session.to_string(),
@@ -349,10 +407,25 @@ fn insert_message_tx(
             m.role.as_str(),
             m.content,
             m.created_at,
-            file_change
+            file_change,
+            meta
         ],
     )?;
     Ok(())
+}
+
+fn message_json(m: &Message) -> Result<(Option<String>, Option<String>)> {
+    let file_change = m
+        .file_change
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()?;
+    let meta = if m.meta.is_empty() {
+        None
+    } else {
+        Some(serde_json::to_string(&m.meta)?)
+    };
+    Ok((file_change, meta))
 }
 
 fn path_to_db(path: Option<&Path>) -> Option<String> {
@@ -433,6 +506,45 @@ mod tests {
         assert_eq!(db.project_count().unwrap(), 0);
         assert!(db.load_messages(sid).unwrap().is_empty());
         assert!(!db.session_exists(sid).unwrap());
+    }
+
+    #[test]
+    fn migrates_v1_and_updates_meta() {
+        use aiapp_core::{ToolCallRecord, ToolRun, ToolState};
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(MIGRATION_V1).unwrap();
+        conn.pragma_update(None, "user_version", 1).unwrap();
+        let mut db = Database::init(conn).unwrap();
+        let p = sample();
+        db.insert_project(&p).unwrap();
+        let sid = p.sessions[0].id;
+
+        let call = ToolCallRecord {
+            id: "c1".into(),
+            name: "run_command".into(),
+            arguments: "{\"command\":\"ls\"}".into(),
+        };
+        let mut msg = Message::new(Role::Tool, "").with_meta(MessageMeta {
+            tool: Some(ToolRun::new(&call, ToolState::Running)),
+            ..MessageMeta::default()
+        });
+        db.append_message(sid, &msg).unwrap();
+        assert_eq!(db.cancel_stale_tool_runs().unwrap(), 1);
+        let loaded = db.load_messages(sid).unwrap();
+        assert_eq!(
+            loaded[2].meta.tool.as_ref().unwrap().state,
+            ToolState::Cancelled
+        );
+
+        msg.content = "fertig".into();
+        msg.meta
+            .tool
+            .as_mut()
+            .unwrap()
+            .finish(ToolState::Done, "ok");
+        db.update_message(&msg).unwrap();
+        assert_eq!(db.load_messages(sid).unwrap()[2], msg);
+        assert_eq!(db.cancel_stale_tool_runs().unwrap(), 0);
     }
 
     #[test]

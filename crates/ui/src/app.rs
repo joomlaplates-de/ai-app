@@ -6,14 +6,15 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use aiapp_core::{
-    AppSettings, ChangeKind, ChangeStatus, FontSizes, Message, MessageId, Project, ProjectId, Role,
-    Session, SessionId,
+    AppSettings, Attachment, ChangeKind, ChangeStatus, FontSizes, Message, MessageId, Project,
+    ProjectId, Role, Session, SessionId,
 };
 use aiapp_fs_tools::{FileNode, Sandbox};
 use aiapp_storage::{AppPaths, Database, Imported, SecretStore, export};
 use aiapp_theme::{Theme, is_builtin_id};
 use eframe::egui;
 
+use crate::agent::Agent;
 use crate::highlight::Highlighter;
 use crate::mock;
 use crate::panels;
@@ -102,14 +103,6 @@ impl Workspace {
         self.project()?.sessions.get(self.selected_session?)
     }
 
-    pub fn session_mut(&mut self) -> Option<&mut Session> {
-        let s = self.selected_session?;
-        self.projects
-            .get_mut(self.selected_project)?
-            .sessions
-            .get_mut(s)
-    }
-
     pub fn find_project(&self, id: ProjectId) -> Option<usize> {
         self.projects.iter().position(|p| p.id == id)
     }
@@ -146,9 +139,12 @@ impl Workspace {
 // Composer, Dateibaum, Status
 // ---------------------------------------------------------------------------
 
+#[derive(Default)]
 pub struct Composer {
     pub text: String,
-    pub model: String,
+    pub attachments: Vec<Attachment>,
+    /// Suchfeld in der Modellauswahl.
+    pub model_filter: String,
 }
 
 #[derive(Default)]
@@ -229,6 +225,7 @@ pub struct AiApp {
     pub workspace: Workspace,
     loaded_sessions: HashSet<SessionId>,
     pub composer: Composer,
+    pub agent: Agent,
     pub files: FileTree,
     pub right_tab: RightTab,
     pub browser_url: String,
@@ -243,9 +240,17 @@ pub struct AiApp {
 impl AiApp {
     pub fn new(ctx: &egui::Context) -> Self {
         crate::fonts::install(ctx);
+        Self::with_paths(ctx, AppPaths::discover(), None)
+    }
+
+    /// Baut die App mit festen Pfaden (Tests: temporäre Ordner, Secrets nur als Datei).
+    pub(crate) fn with_paths(
+        ctx: &egui::Context,
+        paths: Option<AppPaths>,
+        secrets: Option<SecretStore>,
+    ) -> Self {
         let mut notices: Vec<(StatusKind, String)> = Vec::new();
 
-        let paths = AppPaths::discover();
         if paths.is_none() {
             notices.push((
                 StatusKind::Error,
@@ -275,6 +280,13 @@ impl AiApp {
             }
         };
 
+        // Befehle, die beim letzten Beenden noch liefen, gibt es nicht mehr.
+        match db.cancel_stale_tool_runs() {
+            Ok(0) => {}
+            Ok(n) => log::info!("{n} unterbrochene Werkzeugaufrufe als abgebrochen markiert"),
+            Err(e) => log::warn!("Unterbrochene Werkzeugaufrufe: {e}"),
+        }
+
         // Themes
         let (themes, theme_errors) = ThemeLibrary::load(paths.as_ref());
         for e in &theme_errors {
@@ -295,17 +307,15 @@ impl AiApp {
             paths,
             db,
             db_persistent,
-            secrets: None,
+            secrets,
             saved_settings: settings.clone(),
             settings,
             settings_dirty_since: None,
             themes,
             workspace: Workspace::default(),
             loaded_sessions: HashSet::new(),
-            composer: Composer {
-                text: String::new(),
-                model: mock::MOCK_MODELS[0].to_owned(),
-            },
+            composer: Composer::default(),
+            agent: Agent::new(ctx),
             files: FileTree::default(),
             right_tab: RightTab::Files,
             browser_url: "https://example.org".into(),
@@ -362,7 +372,7 @@ impl AiApp {
     // ------------------------------------------------------------------
 
     /// Führt eine Datenbankoperation aus; Fehler landen in Log und Statuszeile.
-    fn db_do<T>(
+    pub(crate) fn db_do<T>(
         &mut self,
         what: &str,
         f: impl FnOnce(&mut Database) -> aiapp_storage::Result<T>,
@@ -483,7 +493,7 @@ impl AiApp {
         self.load_session_messages(sid);
     }
 
-    fn load_session_messages(&mut self, sid: SessionId) {
+    pub(crate) fn load_session_messages(&mut self, sid: SessionId) {
         if !self.loaded_sessions.insert(sid) {
             return;
         }
@@ -561,6 +571,14 @@ impl AiApp {
         let Some(pi) = self.workspace.find_project(pid) else {
             return;
         };
+        let session_ids: Vec<SessionId> = self.workspace.projects[pi]
+            .sessions
+            .iter()
+            .map(|s| s.id)
+            .collect();
+        for sid in session_ids {
+            self.abort_session_work(sid);
+        }
         if self
             .db_do("Projekt löschen", |db| db.delete_project(pid))
             .is_none()
@@ -587,6 +605,7 @@ impl AiApp {
         let Some((pi, si)) = self.workspace.find_session(sid) else {
             return;
         };
+        self.abort_session_work(sid);
         if self
             .db_do("Session löschen", |db| db.delete_session(sid))
             .is_none()
@@ -642,7 +661,7 @@ impl AiApp {
     // ------------------------------------------------------------------
 
     /// Index der Session, in die geschrieben wird (legt bei Bedarf eine an).
-    fn writable_session(&mut self) -> Option<(usize, usize)> {
+    pub(crate) fn writable_session(&mut self) -> Option<(usize, usize)> {
         let pi = self.workspace.selected_project;
         if pi >= self.workspace.projects.len() {
             self.set_status(StatusKind::Error, "Bitte zuerst ein Projekt anlegen");
@@ -654,35 +673,42 @@ impl AiApp {
         Some((pi, self.workspace.selected_session?))
     }
 
-    fn push_message(&mut self, message: Message) -> Option<SessionId> {
-        let (pi, si) = self.writable_session()?;
-        let sid = self.workspace.projects[pi].sessions[si].id;
+    /// Hängt eine Nachricht an eine Session an (Speicher + Datenbank).
+    pub(crate) fn append_message(&mut self, sid: SessionId, message: Message) {
+        self.load_session_messages(sid);
+        let Some((pi, si)) = self.workspace.find_session(sid) else {
+            return;
+        };
         self.db_do("Nachricht speichern", |db| db.append_message(sid, &message));
         self.workspace.projects[pi].sessions[si]
             .messages
             .push(message);
-        Some(sid)
     }
 
-    pub fn send_mock_message(&mut self) {
-        let text = self.composer.text.trim().to_owned();
-        if text.is_empty() {
-            return;
-        }
-        let model = self.composer.model.clone();
-        let Some(sid) = self.push_message(Message::new(Role::User, text.clone())) else {
-            return;
+    /// Ändert eine Nachricht; speichert nur, wenn `f` `true` liefert.
+    pub(crate) fn update_message(
+        &mut self,
+        sid: SessionId,
+        mid: MessageId,
+        f: impl FnOnce(&mut Message) -> bool,
+    ) -> bool {
+        let Some((pi, si)) = self.workspace.find_session(sid) else {
+            return false;
         };
-        // Erste Nachricht einer frischen Session wird zum Titel.
-        if let Some(session) = self.workspace.session()
-            && session.messages.len() == 1
-            && (session.title.starts_with("Session ") || session.title == "Neue Session")
-        {
-            let title: String = text.lines().next().unwrap_or("").chars().take(40).collect();
-            self.rename(windows::RenameTarget::Session(sid), &title);
+        let Some(message) = self.workspace.projects[pi].sessions[si]
+            .messages
+            .iter_mut()
+            .find(|m| m.id == mid)
+        else {
+            return false;
+        };
+        if !f(message) {
+            return false;
         }
-        self.push_message(Message::new(Role::Assistant, mock::mock_reply(&model)));
-        self.composer.text.clear();
+        let message = message.clone();
+        self.diff_cache.remove(&mid);
+        self.db_do("Nachricht speichern", |db| db.update_message(&message));
+        true
     }
 
     // ------------------------------------------------------------------
@@ -731,8 +757,11 @@ impl AiApp {
             "{verb} `{}` (+{} / −{}) – bitte prüfen und freigeben.",
             change.path, stats.added, stats.removed
         );
-        self.push_message(Message::new(Role::Tool, text).with_file_change(change))
+        let (pi, si) = self
+            .writable_session()
             .ok_or_else(|| "Keine Session zum Speichern des Vorschlags".to_owned())?;
+        let sid = self.workspace.projects[pi].sessions[si].id;
+        self.append_message(sid, Message::new(Role::Tool, text).with_file_change(change));
         self.set_status(
             StatusKind::Info,
             "Änderungsvorschlag im Chat – bitte prüfen",
@@ -766,19 +795,22 @@ impl AiApp {
             ChangeStatus::Failed(e) => (StatusKind::Error, format!("Nicht geschrieben: {e}")),
             _ => (StatusKind::Info, String::new()),
         };
-        let updated = aiapp_core::FileChange { status, ..change };
-        if let Some(m) = self
-            .workspace
-            .session_mut()
-            .and_then(|s| s.messages.iter_mut().find(|m| m.id == message))
-        {
-            m.file_change = Some(updated.clone());
-        }
-        self.db_do("Status speichern", |db| {
-            db.update_file_change(message, &updated)
+        let path = change.path.clone();
+        let updated = aiapp_core::FileChange {
+            status: status.clone(),
+            ..change
+        };
+        let Some(sid) = self.workspace.session().map(|s| s.id) else {
+            return;
+        };
+        self.update_message(sid, message, |m| {
+            m.file_change = Some(updated);
+            true
         });
         self.files.reload();
         self.set_status(kind, text);
+        // Gehört die Änderung zu einem Werkzeugaufruf, erfährt das Modell das Ergebnis.
+        self.finish_file_tool(sid, message, &status, &path);
     }
 
     // ------------------------------------------------------------------
@@ -951,6 +983,7 @@ fn file_stem(name: &str) -> String {
 impl eframe::App for AiApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.poll_agent();
         self.apply_style(&ctx);
 
         let root = self.workspace.project().and_then(|p| p.path.clone());
@@ -1003,5 +1036,6 @@ impl eframe::App for AiApp {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.save_settings_now();
+        self.agent.shutdown();
     }
 }

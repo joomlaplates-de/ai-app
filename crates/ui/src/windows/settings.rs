@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use aiapp_core::{FontSizes, ProviderConfig, ProviderKind};
+use aiapp_core::{AgentSettings, FontSizes, ProviderConfig, ProviderKind};
 use aiapp_storage::SecretBackend;
 use eframe::egui::{self, Button, FontId, Frame, Grid, Margin, RichText, Slider, Stroke, TextEdit};
 
@@ -13,6 +13,7 @@ pub enum SettingsTab {
     #[default]
     Appearance,
     Providers,
+    Agent,
     Storage,
 }
 
@@ -28,12 +29,14 @@ pub fn show(app: &mut AiApp, ctx: &egui::Context) {
                 let tab = &mut app.windows.settings_tab;
                 ui.selectable_value(tab, SettingsTab::Appearance, "Darstellung");
                 ui.selectable_value(tab, SettingsTab::Providers, "API-Anbieter");
+                ui.selectable_value(tab, SettingsTab::Agent, "Agent");
                 ui.selectable_value(tab, SettingsTab::Storage, "Speicher");
             });
             ui.separator();
             match app.windows.settings_tab {
                 SettingsTab::Appearance => appearance(app, ui),
                 SettingsTab::Providers => providers(app, ui),
+                SettingsTab::Agent => agent(app, ui),
                 SettingsTab::Storage => storage(app, ui),
             }
         });
@@ -264,7 +267,7 @@ fn providers(app: &mut AiApp, ui: &mut egui::Ui) {
     }
     ui.label(
         RichText::new(
-            "z. B. lokale Server wie Ollama oder LM Studio. Modelle werden ab Meilenstein 3 geladen.",
+            "z. B. lokale Server wie Ollama oder LM Studio (Key optional). Die Modelle erscheinen in der Modellauswahl.",
         )
         .small()
         .weak(),
@@ -347,6 +350,70 @@ fn set_key_status(app: &mut AiApp, id: &str, has: bool) {
     if let Some(status) = app.windows.key_status.as_mut() {
         status.insert(id.to_owned(), has);
     }
+}
+
+fn agent(app: &mut AiApp, ui: &mut egui::Ui) {
+    let pal = app.pal;
+    let agent = &mut app.settings.agent;
+    ui.heading("Freigaben");
+    ui.add_space(4.0);
+    ui.label(
+        RichText::new(
+            "Dateiänderungen erscheinen immer als Diff und werden erst nach deiner Freigabe geschrieben. \
+             Lesen, Auflisten und Suchen im Projektordner laufen ohne Rückfrage – außer bei sensiblen \
+             Dateien wie .env oder Schlüsseln.",
+        )
+        .small()
+        .color(pal.text_secondary),
+    );
+    ui.add_space(6.0);
+    ui.checkbox(
+        &mut agent.auto_run_read_only_commands,
+        "Rein lesende Befehle ohne Rückfrage ausführen",
+    )
+    .on_hover_text(
+        "Nur Befehle wie ls, cat, grep, git status/diff/log – ohne Umleitungen oder Befehlsersetzung. \
+         Alle anderen Befehle brauchen immer eine Freigabe.",
+    );
+
+    ui.add_space(10.0);
+    ui.heading("Grenzen");
+    ui.add_space(4.0);
+    Grid::new("agent_limits")
+        .num_columns(2)
+        .spacing([16.0, 8.0])
+        .show(ui, |ui| {
+            ui.label("Zeitlimit für Befehle");
+            ui.add(
+                Slider::new(
+                    &mut agent.command_timeout_secs,
+                    AgentSettings::TIMEOUT_RANGE,
+                )
+                .logarithmic(true)
+                .suffix(" s"),
+            );
+            ui.end_row();
+            ui.label("Max. Anfragen pro Nachricht");
+            ui.add(Slider::new(
+                &mut agent.max_steps,
+                AgentSettings::STEPS_RANGE,
+            ));
+            ui.end_row();
+        });
+
+    ui.add_space(10.0);
+    ui.heading("Eigene Anweisungen");
+    ui.label(
+        RichText::new("Werden an jeden System-Prompt angehängt (z. B. Coding-Standards).")
+            .small()
+            .color(pal.text_secondary),
+    );
+    ui.add(
+        TextEdit::multiline(&mut agent.extra_instructions)
+            .desired_rows(5)
+            .desired_width(f32::INFINITY)
+            .hint_text("z. B. „Halte dich an die Joomla Coding Standards. Antworte auf Deutsch.“"),
+    );
 }
 
 fn storage(app: &mut AiApp, ui: &mut egui::Ui) {

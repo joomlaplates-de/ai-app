@@ -1,29 +1,33 @@
 //! JSON-Export und -Import von Projekten und Sessions.
 //!
-//! Format (Schema-Version 1):
+//! Format (Schema-Version 2; Version 1 wird weiterhin gelesen):
 //! ```json
-//! { "schema_version": 1, "format": "ai-app", "kind": "project" | "session",
+//! { "schema_version": 2, "format": "ai-app", "kind": "project" | "session",
 //!   "app_version": "0.1.0", "exported_at": 1734550000000,
 //!   "project": { … } | null, "session": { … } | null }
 //! ```
 //!
 //! Beim Import gilt:
 //! - Alle IDs werden neu vergeben (keine Kollisionen mit vorhandenen Daten).
-//! - Offene Dateiänderungen werden auf „abgelaufen“ gesetzt – ein Import
-//!   darf nie Schreibzugriffe auf das Dateisystem auslösen.
+//! - Offene Dateiänderungen werden auf „abgelaufen“, offene Werkzeugaufrufe
+//!   auf „abgebrochen“ gesetzt – ein Import darf nie Schreibzugriffe oder
+//!   Befehle auslösen.
 //! - Ein Projektordner wird nur übernommen, wenn er auf diesem Rechner existiert.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use aiapp_core::{
-    ChangeStatus, FileChange, Message, MessageId, Project, ProjectId, Role, Session, SessionId,
+    ChangeStatus, FileChange, Message, MessageId, MessageMeta, Project, ProjectId, Role, Session,
+    SessionId,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::{Result, StorageError, io_err, write_atomic};
 
-pub const EXPORT_SCHEMA_VERSION: u32 = 1;
+pub const EXPORT_SCHEMA_VERSION: u32 = 2;
+/// Älteste Schema-Version, die noch importiert werden kann.
+pub const MIN_IMPORT_SCHEMA_VERSION: u32 = 1;
 const FORMAT: &str = "ai-app";
 /// Obergrenze für Import-Dateien.
 pub const MAX_IMPORT_BYTES: u64 = 64 * 1024 * 1024;
@@ -78,6 +82,8 @@ pub struct ExportMessage {
     pub created_at: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_change: Option<FileChange>,
+    #[serde(default, skip_serializing_if = "MessageMeta::is_empty")]
+    pub meta: MessageMeta,
 }
 
 /// Ergebnis eines Imports – für die Rückmeldung in der UI.
@@ -147,6 +153,7 @@ fn export_session_data(session: &Session) -> ExportSession {
                 content: m.content.clone(),
                 created_at: m.created_at,
                 file_change: m.file_change.clone(),
+                meta: m.meta.clone(),
             })
             .collect(),
     }
@@ -180,10 +187,12 @@ pub fn parse(json: &str) -> Result<ExportBundle> {
         ));
     }
     match value.get("schema_version").and_then(|v| v.as_u64()) {
-        Some(v) if v == u64::from(EXPORT_SCHEMA_VERSION) => {}
+        Some(v)
+            if (u64::from(MIN_IMPORT_SCHEMA_VERSION)..=u64::from(EXPORT_SCHEMA_VERSION))
+                .contains(&v) => {}
         Some(v) => {
             return Err(StorageError::Invalid(format!(
-                "schema_version {v} wird nicht unterstützt (unterstützt: {EXPORT_SCHEMA_VERSION})"
+                "schema_version {v} wird nicht unterstützt (unterstützt: {MIN_IMPORT_SCHEMA_VERSION}–{EXPORT_SCHEMA_VERSION})"
             )));
         }
         None => return Err(StorageError::Invalid("schema_version fehlt".into())),
@@ -283,12 +292,19 @@ fn session_from_export(s: ExportSession, report: &mut ImportReport) -> Session {
                     }
                     c
                 });
+                let mut meta = m.meta;
+                if let Some(run) = meta.tool.as_mut()
+                    && run.cancel_if_open("Nicht ausgeführt (importiert).")
+                {
+                    report.expired_changes += 1;
+                }
                 Message {
                     id: MessageId::new(),
                     role: m.role,
                     content: m.content,
                     created_at: m.created_at,
                     file_change,
+                    meta,
                 }
             })
             .collect(),
@@ -375,8 +391,15 @@ mod tests {
         let good = serde_json::to_value(export_project(&sample_project())).unwrap();
 
         let mut v = good.clone();
-        v["schema_version"] = 2.into();
+        v["schema_version"] = 99.into();
         assert!(parse(&v.to_string()).is_err());
+
+        let mut v = good.clone();
+        v["schema_version"] = 1.into();
+        assert!(
+            parse(&v.to_string()).is_ok(),
+            "Version 1 bleibt importierbar"
+        );
 
         let mut v = good.clone();
         v["format"] = "etwas-anderes".into();

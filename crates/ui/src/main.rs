@@ -1,8 +1,9 @@
 //! ai-app – native Linux-Desktop-App (eframe/egui).
 //!
-//! Meilenstein 1: 3-Spalten-UI, Theme-System, Schriftgrößen, echter Dateibaum.
-//! Chat-Inhalte und Modelle sind noch Mock-Daten.
+//! Chat mit OpenRouter / OpenAI-kompatiblen Modellen, Agent mit Datei- und
+//! Shell-Werkzeugen (jeweils mit Freigabe), Projekte, Themes.
 
+mod agent;
 mod app;
 mod fonts;
 mod highlight;

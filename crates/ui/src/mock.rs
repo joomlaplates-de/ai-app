@@ -1,14 +1,6 @@
-//! Mock-Daten für Meilenstein 1 (werden ab Meilenstein 2 durch echte,
-//! gespeicherte Projekte und Sessions ersetzt).
+//! Beispielprojekte, die beim allerersten Start angelegt werden.
 
 use aiapp_core::{Message, Project, Role, Session};
-
-/// Platzhalter-Modelle; ab Meilenstein 3 kommt die Liste von den APIs.
-pub const MOCK_MODELS: &[&str] = &[
-    "mock/standard-modell",
-    "mock/schnelles-modell",
-    "mock/vision-modell",
-];
 
 pub fn sample_projects() -> Vec<Project> {
     let mut app_project = Project::new("ai-app", std::env::current_dir().ok());
@@ -19,14 +11,6 @@ pub fn sample_projects() -> Vec<Project> {
     joomla.sessions.push(joomla_session());
 
     vec![app_project, joomla]
-}
-
-pub fn mock_reply(model: &str) -> String {
-    format!(
-        "*(Mock-Antwort)* Die echte API-Anbindung mit Streaming \
-         (OpenRouter / OpenAI-kompatibel) folgt in **Meilenstein 3**.\n\n\
-         Gewähltes Modell: `{model}`"
-    )
 }
 
 fn welcome_session() -> Session {

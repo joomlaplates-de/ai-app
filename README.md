@@ -3,13 +3,13 @@
 Native, schlanke Linux-Desktop-App in Rust – eine lokale Alternative zu Claude Code.
 UI mit [egui/eframe](https://github.com/emilk/egui), kein Node.js.
 
-> **Status: Meilenstein 2 (Persistenz & Dateien).** Chat-Antworten und Modelle sind noch Mock-Daten (echte API ab Meilenstein 3).
+> **Status: Meilenstein 3 (API & Agent).** Speech-to-Text (M4) und Browser-Use (M5) folgen.
 
 ## Funktionen
 
 - 3-Spalten-Layout mit verstellbaren Seitenleisten
   - **Links:** Projekte und Sessions
-  - **Mitte:** Chat mit Markdown, Syntax-Highlighting, Diff-Farben, Terminal-Ausgaben; Composer mit Modellauswahl (Mock) und Platzhaltern für Bild/Datei/Mikrofon
+  - **Mitte:** Chat mit Markdown, Syntax-Highlighting und Live-Streaming; Composer mit Modellauswahl, Bild- und Datei-Anhängen (Mikrofon folgt in M4)
   - **Rechts:** Dateibaum des Projekts (beachtet `.gitignore`) und Platzhalter für Browser-Use
 - Theme-System mit JSON-Dateien: Presets *Dark*, *Light*, *Nord*, *Gruvbox*, Farbeditor mit Live-Vorschau, Speichern, Export und Import
 - Getrennte Schriftgrößen: `ui_font_size`, `chat_font_size`, `code_font_size`, `terminal_font_size`
@@ -19,6 +19,8 @@ UI mit [egui/eframe](https://github.com/emilk/egui), kein Node.js.
 - API-Anbieter (OpenRouter, OpenAI-kompatibel, eigene) mit Keys im System-Keyring
 - Dateien öffnen, bearbeiten, neu anlegen – Änderungen erscheinen als **Diff im Chat** und werden erst nach Freigabe geschrieben
 - Pfad-Sandbox: kein Zugriff außerhalb des Projektordners (auch nicht über `..` oder Symlinks), `.git/` ist schreibgeschützt
+- Chat mit OpenRouter und OpenAI-kompatiblen Endpunkten (OpenAI, Ollama, LM Studio …): Modellliste live, SSE-Streaming, Stopp-Knopf
+- Agent mit Werkzeugen – siehe unten
 
 ## Bauen & Starten
 
@@ -41,8 +43,8 @@ cargo test --workspace
 | `crates/core` | `aiapp-core` | Domänentypen (Projekt, Session, Nachricht), Einstellungen |
 | `crates/theme` | `aiapp-theme` | Theme-Schema, Validierung, Presets, Laden/Speichern |
 | `crates/storage` | `aiapp-storage` | XDG-Pfade, settings.json, SQLite, Secret-Store, Export/Import |
-| `crates/fs_tools` | `aiapp-fs-tools` | Dateibaum, Sandbox, Lesen/Schreiben, Edits, Diff; CLI (M3) |
-| `crates/api` | `aiapp-api` | OpenRouter / OpenAI-kompatibel, SSE (M3) |
+| `crates/fs_tools` | `aiapp-fs-tools` | Dateibaum, Sandbox, Lesen/Schreiben, Edits, Diff, Suche, Shell-Befehle |
+| `crates/api` | `aiapp-api` | OpenRouter / OpenAI-kompatibel: Modellliste, SSE-Streaming, Tool-Calls |
 | `crates/stt` | `aiapp-stt` | `SpeechToTextProvider`, Cloud + lokal (M4) |
 | `crates/browser` | `aiapp-browser` | Browser-Use über CDP (M5) |
 | `crates/ui` | `aiapp-ui` | Desktop-Oberfläche, Binary `ai-app` |
@@ -91,11 +93,25 @@ Die `.gitignore` schließt zusätzlich `.env*`, Schlüssel, Datenbanken und loka
 Regeln: Farben streng `#RRGGBB`; `id` 1–64 Zeichen aus `a–z 0–9 - _`; unbekannte Felder werden abgelehnt;
 IDs der Presets (`dark`, `light`, `nord`, `gruvbox`) sind reserviert.
 
+## Agent & Freigaben
+
+Das Modell kann im Projektordner diese Werkzeuge aufrufen:
+
+| Werkzeug | Freigabe |
+|---|---|
+| `list_files`, `search`, `read_file` | keine – außer bei sensiblen Dateien (`.env`, Schlüssel …) |
+| `write_file`, `edit_file` | immer – als Diff-Karte im Chat (*Anwenden* / *Verwerfen*) |
+| `run_command` | immer; optional nicht für rein lesende Befehle wie `ls`, `git status` |
+
+Befehle laufen mit `sh -c` im Projektordner, ohne Standardeingabe, mit Zeitlimit und gekürzter Ausgabe.
+Bei Timeout oder *Stopp* wird die ganze Prozessgruppe beendet. Pro Nutzer-Nachricht gibt es ein
+Schrittlimit (Einstellungen → Agent). Abgelehnte Aktionen meldet die App dem Modell zurück.
+
 ## Export-Format
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "format": "ai-app",
   "kind": "project",
   "app_version": "0.1.0",
@@ -105,13 +121,14 @@ IDs der Presets (`dark`, `light`, `nord`, `gruvbox`) sind reserviert.
 }
 ```
 
-Beim Import werden alle IDs neu vergeben, offene Dateiänderungen deaktiviert (ein Import löst nie Schreibzugriffe aus)
+Exporte mit `schema_version` 1 (Meilenstein 2) werden weiterhin gelesen.
+Beim Import werden alle IDs neu vergeben, offene Dateiänderungen und Werkzeugaufrufe deaktiviert (ein Import löst nie Schreibzugriffe oder Befehle aus)
 und ein Projektordner nur übernommen, wenn er auf diesem Rechner existiert. API-Keys sind nie Teil eines Exports.
 
 ## Fahrplan
 
 1. **MVP-UI** ✅
 2. **Persistenz & Dateien** ✅
-3. API & Agent-Loop (OpenRouter/OpenAI-kompatibel, SSE, Anhänge, Tool-Calls, CLI mit Freigabe)
+3. **API & Agent-Loop** ✅
 4. Speech-to-Text (Cloud + lokal: Blitztext / faster-whisper / whisper.cpp)
 5. Browser-Use (CDP, Screenshot-Vorschau, Log, Agent-Tools)

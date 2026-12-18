@@ -6,14 +6,16 @@
 //! - [`edit`] – Suchen-/Ersetzen-Edits (Grundlage für Agent-Tools in M3)
 //! - [`diff`] – Unified Diffs
 //! - [`change`] – Änderungsvorschläge erzeugen und nach Freigabe anwenden
-//!
-//! CLI-Ausführung mit Freigabe folgt in Meilenstein 3.
+//! - [`search`] – rekursive Dateiliste und Textsuche
+//! - [`command`] – Shell-Befehle mit Risiko-Einstufung, Timeout und Abbruch
 
 pub mod change;
+pub mod command;
 pub mod diff;
 pub mod edit;
 pub mod ops;
 pub mod sandbox;
+pub mod search;
 pub mod tree;
 
 use std::io;
@@ -21,10 +23,12 @@ use std::io;
 use thiserror::Error;
 
 pub use change::{apply_change, propose_edit, propose_write};
+pub use command::{CommandOutput, CommandRisk, classify, run_command};
 pub use diff::{DiffStats, change_diff, diff_stats, unified_diff};
 pub use edit::{Edit, apply_edits};
 pub use ops::{MAX_TEXT_BYTES, WriteMode, read_text, read_text_opt, write_text};
 pub use sandbox::{Sandbox, is_sensitive};
+pub use search::{Listing, list_files, search_text};
 pub use tree::{FileNode, list_dir};
 
 pub type Result<T> = std::result::Result<T, FsError>;

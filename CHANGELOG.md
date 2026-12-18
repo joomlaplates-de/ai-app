@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Meilenstein 3 – API & Agent
+
+- `api`: OpenAI-kompatibler Client (reqwest + rustls) mit Modellliste, SSE-Parser (UTF-8-sicher über Chunk-Grenzen), Tool-Call-Akkumulation und Fehlermeldungen der Anbieter; API-Keys erscheinen nie in Logs oder Debug-Ausgaben
+- Modellauswahl im Composer: alle aktiven Anbieter, live geladen, mit Filter und Hinweisen auf Vision/Werkzeuge
+- Streaming-Antworten mit Live-Anzeige, Stopp-Knopf und Schrittzähler
+- Bild- (Base64, Vision) und Textdatei-Anhänge
+- Agent-Loop mit Werkzeugen `list_files`, `search`, `read_file`, `write_file`, `edit_file`, `run_command`; Freigabe-Karten im Chat, Ergebnisse gehen an das Modell zurück
+- `fs_tools`: rekursive Liste und Textsuche (beachten `.gitignore`), Shell-Ausführung mit Risiko-Einstufung, Zeitlimit, Ausgabelimit und Beenden der ganzen Prozessgruppe
+- Einstellungen → Agent: lesende Befehle automatisch ausführen, Zeitlimit, Schrittlimit, eigene Anweisungen
+- Datenbank-Schema v2 (Spalte `meta`), Export-Schema v2 (v1 bleibt importierbar); beim Start werden unterbrochene Befehle als abgebrochen markiert
+- Mock-Antworten und Mock-Modelle entfernt
+- 89 Tests, darunter Ende-zu-Ende-Tests des Agenten gegen einen lokalen Skript-Server
+
 ### Meilenstein 2 – Persistenz & Dateien
 
 - SQLite-Datenbank (rusqlite, gebündelt) mit Migration über `user_version`; Nachrichten werden pro Session lazy geladen

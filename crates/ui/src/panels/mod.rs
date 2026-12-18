@@ -52,7 +52,11 @@ pub fn status_bar(app: &mut AiApp, ui: &mut Ui) {
             ui.label(RichText::new("Bereit").small().weak());
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(RichText::new("Meilenstein 1 · Mock-Daten").small().weak());
+            ui.label(
+                RichText::new(concat!("ai-app ", env!("CARGO_PKG_VERSION")))
+                    .small()
+                    .weak(),
+            );
         });
     });
 }
