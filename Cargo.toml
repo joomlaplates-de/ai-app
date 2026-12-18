@@ -1,0 +1,50 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+default-members = ["crates/ui"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+repository = "https://github.com/joomlaplates-de/ai-app"
+publish = false
+
+[workspace.dependencies]
+# Interne Crates
+aiapp-core = { path = "crates/core" }
+aiapp-theme = { path = "crates/theme" }
+aiapp-storage = { path = "crates/storage" }
+aiapp-fs-tools = { path = "crates/fs_tools" }
+
+# Externe Crates
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "system_fonts", "wayland", "x11"] }
+pulldown-cmark = { version = "0.13", default-features = false }
+syntect = { version = "5.3", default-features = false, features = ["default-syntaxes", "regex-fancy"] }
+rfd = "0.18"
+ignore = "0.4"
+directories = "6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+log = "0.4"
+env_logger = "0.11"
+tempfile = "3"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+
+# Abhängigkeiten auch im Debug-Build optimieren -> flüssiges UI beim Entwickeln
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+opt-level = 3

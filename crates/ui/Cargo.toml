@@ -1,0 +1,27 @@
+[package]
+name = "aiapp-ui"
+description = "Desktop-Oberfläche von ai-app (eframe/egui)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "ai-app"
+path = "src/main.rs"
+
+[dependencies]
+aiapp-core.workspace = true
+aiapp-theme.workspace = true
+aiapp-storage.workspace = true
+aiapp-fs-tools.workspace = true
+eframe.workspace = true
+pulldown-cmark.workspace = true
+syntect.workspace = true
+rfd.workspace = true
+log.workspace = true
+env_logger.workspace = true

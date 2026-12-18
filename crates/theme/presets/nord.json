@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "id": "nord",
+  "name": "Nord",
+  "author": "ai-app",
+  "mode": "dark",
+  "typography": {
+    "ui_font": "default",
+    "code_font": "default"
+  },
+  "colors": {
+    "background": { "app": "#2E3440", "panel": "#3B4252", "input": "#434C5E", "code": "#292E39" },
+    "text": { "primary": "#ECEFF4", "secondary": "#D8DEE9", "muted": "#8C96AA", "on_accent": "#2E3440" },
+    "border": { "default": "#4C566A", "focus": "#88C0D0" },
+    "accent": { "primary": "#88C0D0", "hover": "#8FBCBB", "selection": "#5E81AC" },
+    "status": { "success": "#A3BE8C", "warning": "#EBCB8B", "error": "#BF616A", "info": "#81A1C1" },
+    "syntax": {
+      "keyword": "#81A1C1", "string": "#A3BE8C", "comment": "#7B88A1", "function": "#88C0D0",
+      "type": "#8FBCBB", "number": "#B48EAD",
+      "diff_add": "#A3BE8C", "diff_add_bg": "#34403A",
+      "diff_remove": "#BF616A", "diff_remove_bg": "#45333A"
+    }
+  }
+}

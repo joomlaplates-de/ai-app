@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "id": "dark",
+  "name": "Dark",
+  "author": "ai-app",
+  "mode": "dark",
+  "typography": {
+    "ui_font": "default",
+    "code_font": "default"
+  },
+  "colors": {
+    "background": { "app": "#1E1F22", "panel": "#2B2D31", "input": "#383A40", "code": "#18191C" },
+    "text": { "primary": "#E6E6E6", "secondary": "#B5BAC1", "muted": "#80848E", "on_accent": "#FFFFFF" },
+    "border": { "default": "#3F4147", "focus": "#5B8DEF" },
+    "accent": { "primary": "#5B8DEF", "hover": "#7AA2F7", "selection": "#2F4A7A" },
+    "status": { "success": "#3BA55D", "warning": "#FAA81A", "error": "#ED4245", "info": "#5B8DEF" },
+    "syntax": {
+      "keyword": "#C678DD", "string": "#98C379", "comment": "#7F848E", "function": "#61AFEF",
+      "type": "#E5C07B", "number": "#D19A66",
+      "diff_add": "#98C379", "diff_add_bg": "#23352A",
+      "diff_remove": "#E06C75", "diff_remove_bg": "#3D2529"
+    }
+  }
+}

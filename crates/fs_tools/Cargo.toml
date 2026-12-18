@@ -1,0 +1,17 @@
+[package]
+name = "aiapp-fs-tools"
+description = "Dateisystem-Werkzeuge (Dateibaum, später Sandbox/Diff) von ai-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ignore.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

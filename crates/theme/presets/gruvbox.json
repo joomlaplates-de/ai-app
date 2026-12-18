@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "id": "gruvbox",
+  "name": "Gruvbox",
+  "author": "ai-app",
+  "mode": "dark",
+  "typography": {
+    "ui_font": "default",
+    "code_font": "default"
+  },
+  "colors": {
+    "background": { "app": "#282828", "panel": "#32302F", "input": "#3C3836", "code": "#1D2021" },
+    "text": { "primary": "#EBDBB2", "secondary": "#D5C4A1", "muted": "#928374", "on_accent": "#282828" },
+    "border": { "default": "#504945", "focus": "#FABD2F" },
+    "accent": { "primary": "#FABD2F", "hover": "#D79921", "selection": "#665C54" },
+    "status": { "success": "#B8BB26", "warning": "#FABD2F", "error": "#FB4934", "info": "#83A598" },
+    "syntax": {
+      "keyword": "#FB4934", "string": "#B8BB26", "comment": "#928374", "function": "#8EC07C",
+      "type": "#FABD2F", "number": "#D3869B",
+      "diff_add": "#B8BB26", "diff_add_bg": "#32361A",
+      "diff_remove": "#FB4934", "diff_remove_bg": "#3C1F1E"
+    }
+  }
+}

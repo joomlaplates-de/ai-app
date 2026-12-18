@@ -1,0 +1,63 @@
+# ---------------------------------------------------------------
+# ai-app – .gitignore
+# Dieses Repository ist ÖFFENTLICH. Niemals Schlüssel, Datenbanken
+# oder persönliche Konfigurationen einchecken.
+# ---------------------------------------------------------------
+
+# Rust Build-Artefakte
+/target/
+**/target/
+**/*.rs.bk
+*.pdb
+
+# Secrets & API-Keys
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+secrets*
+*secret*.json
+*secret*.toml
+api_keys*
+credentials*
+*.token
+
+# Lokale Datenbanken
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Persönliche / lokale Konfiguration
+*.local.*
+config.local*
+settings.local*
+/local/
+/.ai-app/
+
+# Laufzeitdaten, Logs, Caches
+*.log
+/logs/
+/cache/
+.cache/
+*.tmp
+*.swp
+*~
+
+# Editor / IDE
+.idea/
+.vscode/
+*.iml
+.fleet/
+.zed/
+
+# Claude Code: lokale Einstellungen
+.claude/settings.local.json
+
+# OS
+.DS_Store
+Thumbs.db
